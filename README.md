@@ -70,11 +70,11 @@ programs, or your project already listens to a **MIDI In** node you don't want t
 5. In TouchDesigner, click the Text node, then click the small **edit** button
    (or right-click it → **Edit Contents**), paste, and close the editor.
    - Tip: you can also just drag the `.py` file from your Desktop onto the network;
-     TouchDesigner makes a Text node from it automatically.
+     TouchDesigner makes a Text node from it automatically. I had to do this to get it to work.
 6. Right-click the Text node → **Run Script**.
 
 You should now see a new blue node called **`virtual_midi`**, and a file named
-**`virtual_midi.tox`** next to your project. To check for messages, open the
+**`virtual_midi.tox`** next to your project in your file directory. To check for messages, open the
 **Textport** (menu **Dialogs → Textport and DATs**); it should say
 `Built ... and saved ...`.
 
