@@ -153,7 +153,8 @@ def panic():
 
 def onKey(dat, key, character, alt, lAlt, rAlt, ctrl, lCtrl, rCtrl,
           shift, lShift, rShift, state, time):
-    if not comp.par.Active.eval():          # OFF: the keyboard is all yours
+    # OFF ignores presses only - releases still count, so nothing stays held
+    if state and not comp.par.Active.eval():
         return
     k = (key or '').lower()
     gui = op('gui_exec').module
@@ -181,11 +182,13 @@ def onKey(dat, key, character, alt, lAlt, rAlt, ctrl, lCtrl, rCtrl,
 
     # C = pitch bend wheel, V = mod wheel (hold key + move mouse)
     comp.store('fine', bool(ctrl))
+    if state and ctrl and k in ('c', 'v'):  # Ctrl+C / Ctrl+V = copy / paste
+        return
     if k == 'c':
         if state and not comp.fetch('bendhold', False):
             comp.store('bendanchor', float(op('mouse1')['tx']))
             comp.store('bendhold', True)
-        elif not state:
+        elif not state and comp.fetch('bendhold', False):
             comp.store('bendhold', False)
             comp.store('bend', 0.0)            # spring back to centre
             op('mouse_exec').module.send_wheels()
@@ -266,6 +269,7 @@ CHANNEL_SCRIPT = r'''
 #   ch<C>c1    mod wheel 0..1
 #   ch<C>c64   sustain pedal 0/1
 #   ch<C>bend  pitch bend -1..1 (0 = centre)
+#   pitch      highest sounding note number (holds its last value in silence)
 #   octave, velocity  current settings (handy for on-screen labels)
 comp = parent()
 
@@ -287,6 +291,9 @@ def onCook(scriptOp):
     scriptOp.appendChan('ch%dc1' % c)[0] = comp.fetch('mod', 0.0)
     scriptOp.appendChan('ch%dc64' % c)[0] = float(comp.par.Sustain.eval())
     scriptOp.appendChan('ch%dbend' % c)[0] = comp.fetch('bend', 0.0)
+    if notes:
+        comp.store('pitch', max(notes))
+    scriptOp.appendChan('pitch')[0] = comp.fetch('pitch', 60)
     scriptOp.appendChan('octave')[0] = float(comp.par.Octave.eval())
     scriptOp.appendChan('velocity')[0] = float(comp.par.Velocity.eval()) / 127.0
     gui = op('gui_exec')
@@ -324,6 +331,9 @@ def onPulse(par):
     return
 
 def onValueChange(par, prev):
+    if par.name == 'Active' and not par.eval():
+        comp.store('bendhold', False)       # a missed key release can't leave
+        comp.store('modhold', False)        # bend / mod stuck "held"
     if par.name == 'Sustain' and not par.eval():
         op('kb_callbacks').module.release_sustained()
     if par.name == 'Seqplay' and par.eval():

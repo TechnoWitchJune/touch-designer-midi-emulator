@@ -263,6 +263,7 @@ node, in a CHOP called **`out1`**. You reach it from anywhere in the same networ
 | `ch1c1` | Mod wheel, 0 to 1 (slider, V key, or Mod lane) |
 | `ch1c64` | Sustain, 0 or 1 |
 | `ch1bend` | Pitch bend, -1 to 1, 0 = centre (slider, C key, or Bend lane) |
+| `pitch` | Note number of the highest note playing (60 = middle C); keeps its last value in silence |
 | `octave`, `velocity` | Current settings, handy for on-screen labels |
 
 These are named exactly like a **MIDI In** CHOP's channels (`ch1` is the MIDI
@@ -270,7 +271,7 @@ channel; change it with **MIDI Channel** in the settings).
 
 There is also a second CHOP, **`out_events`**, with one entry per playing note and a
 smooth attack/release envelope - for "one thing per note" effects. The beginner
-example below doesn't need it.
+examples below don't need it.
 
 ### Worked example: a circle that pulses with the music
 
@@ -303,6 +304,8 @@ virtual_midi/out1 ···························> circle
 3. Click the **ON** button (top left) so it says **OFF**. The music keeps playing, but
    your keyboard now types normally. *Skip this and typing node names would play
    notes and trigger shortcuts.*
+4. Don't want to hear the loop repeating while you work? Click **Sound: ON** so it says
+   **Sound: off**. The pattern keeps playing silently and the circle still reacts.
 
 **3. Pick out the notes - Select CHOP**
 
@@ -334,8 +337,8 @@ virtual_midi/out1 ···························> circle
 
 1. **Tab → TOP → Circle**, and place it below the others. It doesn't need a wire - its
    settings will read `lag1` by name.
-2. **Radius** has two boxes (width and height). In **both**, type the line below and
-   press **Enter**:
+2. **Radius** has two boxes side by side (one for the circle's X size, one for its Y
+   size). In **both**, type the line below and press **Enter**:
 
    ```
    0.05 + op('lag1')[0] * 0.25
@@ -354,6 +357,10 @@ virtual_midi/out1 ···························> circle
 | Green | `0.2` | A little green, always |
 | Blue | `1 - op('virtual_midi/out1')['ch1c1']` | Less blue as Mod rises |
 
+Check: in the controller window, the **Mod** slider creeps up by itself while the
+sequencer plays (its starter lane rises from 0 to 100% over each loop), and the
+circle follows from blue to red.
+
 **8. Watch it**
 
 Right-click `circle1` → **View...** and put that window beside the controller window.
@@ -369,8 +376,12 @@ Right-click `circle1` → **View...** and put that window beside the controller 
   `'` quotes.
 - **Nothing moves:** make sure the sequencer is still playing (the button says
   **STOP** while it plays).
+- **The colour never changes:** watch the controller's **Mod** slider while it plays.
+  If it doesn't move, rebuild the controller with the latest script, then switch the
+  controller **ON** and **OFF** once (that releases a stuck V-key hold). If the slider
+  moves but the circle doesn't, re-check the Fill Color expressions.
 - **The circle is stretched:** you typed the Radius expression into only one of its
-  two boxes.
+  two boxes (X and Y).
 
 **Try next**
 
@@ -380,6 +391,76 @@ Right-click `circle1` → **View...** and put that window beside the controller 
 
 The pattern you just used works for anything in TouchDesigner: **pick the channels you
 want (Select) → shape them (Math, Lag) → type an expression into any setting.**
+
+### Second example: a dot that follows the melody
+
+Example 1 reacts to *whether* notes play and *how hard*: its size follows velocity
+(switch the controller ON and press **1** for soft or **9** for loud while the pattern
+plays, and watch it change). This one
+also uses **which note** plays: a dot glides left and right with the pitch, and slides
+exactly as far as you bend. It builds on example 1's project and takes about five
+minutes.
+
+```
+virtual_midi/out1 ··> select2 ──> lag2 ··> circle2 (left/right)  ─┐
+virtual_midi/out1 ································> (bend)       ├──> add1
+lag1 (from example 1) ····························> (size)       │
+circle1 (from example 1) ─────────────────────────────────────────┘
+```
+
+**1. Get the pitch - Select CHOP**
+
+1. **Tab → CHOP → Select**, placed below example 1's nodes. It's named `select2`.
+2. Set **CHOP** to `virtual_midi/out1` and **Channel Names** to `pitch`.
+3. Check: its line steps up and down with the melody. `pitch` is the note number of
+   the highest note playing (60 = middle C, 61 = C#, ...). Between notes it holds its
+   last value.
+
+**2. Make it glide - Lag CHOP**
+
+1. **Tab → CHOP → Lag** to the right of `select2`. Wire `select2`'s right-edge tab to
+   `lag2`'s left-edge tab.
+2. Set both **Lag** boxes to `0.08`. The value now slides between notes instead of
+   jumping.
+
+**3. Draw the dot - Circle TOP**
+
+1. **Tab → TOP → Circle** (`circle2`). Fill in these settings, pressing **Enter** after
+   each:
+
+   | Setting | Box | Type this |
+   |---|---|---|
+   | **Radius** | X and Y (both) | `0.03 + op('lag1')[0] * 0.05` |
+   | **Center** | first (X) | `(op('lag2')['pitch'] - 66) * 0.035 + op('virtual_midi/out1')['ch1bend'] * 0.07` |
+   | **Center** | second (Y) | `0.3` |
+
+2. What the Center X line means: each note moves the dot `0.035` sideways, centred
+   between C4 and B4 (`66` is the middle of that octave). Pitch bend moves the pitch up
+   to 2 notes, so it moves the dot up to `2 × 0.035 = 0.07` - the dot always sits where
+   the sound actually is.
+
+**4. Show both circles together - Add TOP**
+
+1. **Tab → TOP → Add** (`add1`). It has **two** input tabs on its left edge, one above
+   the other.
+2. Wire `circle1`'s right-edge tab into one of them, and `circle2`'s into the other.
+3. Right-click `add1` → **View...**. The big circle pulses and changes colour, the dot
+   above it traces the melody.
+
+**5. Play with it**
+
+Switch the controller **ON** (top-left button) and try:
+
+- **Keys A to K** - the dot jumps to each note you play (A = C on the far left,
+  K = the next C on the right).
+- **Hold C and move the mouse**, or drag the **Bend** slider - the dot slides with the
+  bent pitch and springs back when you let go.
+- **Draw in the Bend lane** - the sequencer now bends the melody on its own, and the
+  dot follows.
+- **Z / X (octave)** moves the notes a whole octave, which takes the dot off screen.
+  To follow a different octave, change the `66` in Center X (12 lower per octave down).
+
+Switch it **OFF** again before typing in TouchDesigner.
 
 ### Other common recipes
 
