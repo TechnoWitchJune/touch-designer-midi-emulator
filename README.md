@@ -191,7 +191,8 @@ pattern, so the loop can swell, wobble or slide by itself.
 - **Type an exact value:** click a square, press **Enter**, type a number, press
   **Enter** to save. Mod takes **0 to 100**, Bend takes **-100 to +100** (press **-**
   for minus). **Esc** cancels, **← / →** save and move to the next step, and saving
-  an empty value removes the point. While you type, keys don't play notes.
+  an empty value removes the point. While you type, keys don't play notes. (Typing
+  needs the controller switched **ON**.)
 - **Ctrl + click / drag** erases points (it also erases notes on the note grid).
 - Between points the value moves in a **straight line**, and wraps around from the
   end of the loop to the start. A lane with no points does nothing.
@@ -214,88 +215,198 @@ Re-running the build script resets everything, so only do that to start fresh.
 
 ## 5. Using it in your project (end to end)
 
-### What comes out of it
+### TouchDesigner in two minutes
 
-The `virtual_midi` node has **two outputs** on its right side. Wire them like any
-other node.
+If you're new to TouchDesigner, these are the only ideas the rest of this section uses.
 
-**Output 1 - the controller's state** (one channel per item):
+- **Nodes.** A TouchDesigner project is a network of boxes called *nodes* (or
+  *operators*), wired together. Each node does one job. They come in families, shown by
+  colour and by the last letters of their type name:
+
+  | Family | Works with | Examples here |
+  |---|---|---|
+  | **CHOP** | Numbers that change over time ("channels") | Select, Math, Lag |
+  | **TOP** | Images | Circle |
+  | **DAT** | Text and code | Text, CHOP Execute |
+  | **COMP** | Containers holding other nodes | `virtual_midi` itself |
+
+- **Adding a node.** Move the mouse over an empty part of the network and press
+  **Tab**. A menu opens with a row of family tabs along the top (**COMP, TOP, CHOP,
+  SOP, MAT, DAT...**). Click a family, then click the node you want (or type its name
+  to find it), then click in the network to place it. New nodes are named with a
+  number, e.g. `select1`, `math1` - the name is written on the node.
+- **Wiring.** Data flows **left to right**. A node's **inputs are small tabs on its
+  left edge**, its **outputs are tabs on its right edge**. To connect two nodes,
+  drag from the right-edge tab of the first to the left-edge tab of the second. A
+  line appears between them.
+  - Container nodes such as `virtual_midi` also have tabs on their **top and bottom**
+    edges. Those link containers to each other - **ignore them** in this guide.
+- **Parameters.** Click a node to see its settings in the **parameter panel** (on the
+  right of the window). Settings are grouped into pages; the page names run along
+  the top of the panel.
+- **Expressions.** Instead of a number, you can type a short formula into a setting,
+  such as `op('lag1')[0]` ("the value of `lag1`'s first channel"). Press **Enter** and
+  the box changes colour to show it is now an expression. It updates live.
+- **Seeing a node's result.** Each node shows a small preview on its face. To see it
+  big, right-click the node → **View...**.
+
+### What comes out of the controller
+
+Everything the controller does is available as channels inside the `virtual_midi`
+node, in a CHOP called **`out1`**. You reach it from anywhere in the same network as
+`virtual_midi/out1`.
 
 | Channel | Meaning |
 |---|---|
 | `ch1n60` | Note 60 (middle C). `0` = off, otherwise its velocity from 0 to 1 |
 | `ch1n61`, `ch1n62`... | Every other note, same idea (`ch1n0` to `ch1n127`) |
-| `ch1c1` | Mod wheel, 0 to 1 |
+| `ch1c1` | Mod wheel, 0 to 1 (slider, V key, or Mod lane) |
 | `ch1c64` | Sustain, 0 or 1 |
-| `ch1bend` | Pitch bend, -1 to 1 (0 = centre) |
+| `ch1bend` | Pitch bend, -1 to 1, 0 = centre (slider, C key, or Bend lane) |
 | `octave`, `velocity` | Current settings, handy for on-screen labels |
 
-These are named exactly like a **MIDI In** CHOP's channels. (`ch1` is the MIDI
-channel; change it with **MIDI Channel** in the settings.)
+These are named exactly like a **MIDI In** CHOP's channels (`ch1` is the MIDI
+channel; change it with **MIDI Channel** in the settings).
 
-**Output 2 - one entry per playing note**, each with a smooth attack/release envelope.
-Use it when you want "one thing per note", e.g. a shape that fades in and out.
+There is also a second CHOP, **`out_events`**, with one entry per playing note and a
+smooth attack/release envelope - for "one thing per note" effects. The beginner
+example below doesn't need it.
 
 ### Worked example: a circle that pulses with the music
 
-This takes about five minutes and shows the whole workflow.
+You'll build this, starting from a brand-new project. It takes about ten minutes.
 
-1. **Add the controller.** Build it (section 2) or drag in `virtual_midi.tox`.
-   Press **PLAY** on its sequencer so notes are coming out.
-2. **Pick out the notes.** Press **Tab**, choose **CHOP → Select**. Wire the left
-   output of `virtual_midi` into it. In its parameters set **Channel Names** to
-   `ch1n*` (the `*` means "all notes").
-3. **Combine them.** Add a **Math** CHOP after the Select. On its **OP** page set
-   **Combine Channels** to **Maximum**. Now there is one channel that rises whenever
-   *any* note plays.
-4. **Smooth it.** Add a **Lag** CHOP after the Math and set **Lag** to about `0.1`
-   and `0.3`. The value now glides instead of jumping.
-5. **Make something to move.** Add a **TOP → Circle**. Click its **Radius**
-   parameter and type:
+- The circle **grows on every note** and shrinks back between notes.
+- Its colour **shifts from blue to red** as the Mod wheel rises (the starter pattern's
+  Mod lane does this by itself).
+
+```
+virtual_midi/out1 ··> select1 ──> math1 ──> lag1 ··> circle1 (size)
+virtual_midi/out1 ···························> circle1 (colour)
+
+──>  a wire you draw          ··>  a setting that reads the values by name
+```
+
+**1. Start a project with the controller in it**
+
+1. In TouchDesigner choose **File → New**. You get TouchDesigner's starter project.
+   If it already contains some example nodes, leave them alone - they don't affect
+   this.
+2. **File → Save As...** and save it in a new folder.
+3. Add the controller: run the build script (section 2), or drag `virtual_midi.tox`
+   onto the network. A node called **`virtual_midi`** appears.
+
+**2. Start the music, then free up your keyboard**
+
+1. Right-click `virtual_midi` → **View...** to open the controller window.
+2. Click **PLAY** in the sequencer. You hear the starter pattern.
+3. Click the **ON** button (top left) so it says **OFF**. The music keeps playing, but
+   your keyboard now types normally. *Skip this and typing node names would play
+   notes and trigger shortcuts.*
+
+**3. Pick out the notes - Select CHOP**
+
+1. With the mouse over an empty spot to the right of `virtual_midi`, press **Tab** →
+   click the **CHOP** tab → click **Select**. Click to place it. It's named `select1`.
+2. In its parameter panel, set:
+   - **CHOP:** `virtual_midi/out1` (this reads the controller's output - no wire needed)
+   - **Channel Names:** `ch1n*` (`*` means "every note")
+3. Check: `select1`'s preview shows lines jumping up as notes play.
+
+**4. Turn "any note playing" into one value - Math CHOP**
+
+1. **Tab → CHOP → Math**, and place it to the right of `select1`.
+2. Wire them: drag from the **tab on the right edge of `select1`** to the **tab on the
+   left edge of `math1`**.
+3. Click `math1`. In its parameter panel, open the **OP** page and set **Combine
+   Channels** to **Maximum**.
+4. Check: `math1` now shows a single line that jumps up whenever *any* note plays.
+
+**5. Make it a smooth pulse - Lag CHOP**
+
+1. **Tab → CHOP → Lag**, and place it to the right of `math1`.
+2. Wire the **right-edge tab of `math1`** to the **left-edge tab of `lag1`**.
+3. The **Lag** setting has two boxes: how long rising takes and how long falling takes
+   (in seconds). Type `0.05` in the first and `0.3` in the second.
+4. Check: `lag1`'s line now rises quickly and fades out gently.
+
+**6. Draw the circle - Circle TOP**
+
+1. **Tab → TOP → Circle**, and place it below the others. It doesn't need a wire - its
+   settings will read `lag1` by name.
+2. **Radius** has two boxes (width and height). In **both**, type the line below and
+   press **Enter**:
 
    ```
-   0.1 + op('lag1')[0] * 0.3
+   0.05 + op('lag1')[0] * 0.25
    ```
 
-   (Use the name of your Lag node if it isn't `lag1`.) The circle now pulses with
-   every note.
-6. **Add colour from the mod wheel.** In the Circle's **Fill Color** red field, type:
+   It means "a small circle, plus up to 0.25 more while notes play". The boxes change
+   colour to show they are expressions.
 
-   ```
-   op('virtual_midi/out1')['ch1c1']
-   ```
+**7. Colour it with the Mod wheel**
 
-   Drag the **Mod** slider and the colour follows.
-7. **Show it.** Wire the Circle into a **Null** TOP, and view it or send it to your
-   output/projector as usual.
+**Fill Color** has three boxes: red, green and blue. Type one line into each:
 
-That's the whole pattern: **controller → Select the channels you want → shape them
-(Math, Lag, Filter) → reference them in any parameter.**
+| Box | Type this | Meaning |
+|---|---|---|
+| Red | `op('virtual_midi/out1')['ch1c1']` | More red as Mod rises |
+| Green | `0.2` | A little green, always |
+| Blue | `1 - op('virtual_midi/out1')['ch1c1']` | Less blue as Mod rises |
+
+**8. Watch it**
+
+Right-click `circle1` → **View...** and put that window beside the controller window.
+
+- The circle pulses with every note.
+- Over each loop it shifts from blue to red, following the Mod lane.
+- Drag the **Mod** slider to take over by hand; let go and the lane carries on.
+
+**If something doesn't work**
+
+- **A box turns red or shows an error:** check the node name in the expression matches
+  the name on the node (e.g. `lag1`, not `lag2`), and that the quotes are straight
+  `'` quotes.
+- **Nothing moves:** make sure the sequencer is still playing (the button says
+  **STOP** while it plays).
+- **The circle is stretched:** you typed the Radius expression into only one of its
+  two boxes.
+
+**Try next**
+
+- **Bend moves it sideways:** in the Circle's **Center** first box, type
+  `op('virtual_midi/out1')['ch1bend'] * 0.3`, then drag the **Bend** slider.
+- **React to one note only:** change `select1`'s Channel Names to `ch1n60` (middle C).
+
+The pattern you just used works for anything in TouchDesigner: **pick the channels you
+want (Select) → shape them (Math, Lag) → type an expression into any setting.**
 
 ### Other common recipes
 
-- **No typing:** select a CHOP, click its viewer, then **drag a channel name onto a
-  parameter** and choose **CHOP Reference**. TouchDesigner writes the expression.
-- **One note = one action:** Select a single note (e.g. `ch1n60`), then add a
-  **CHOP Execute DAT** pointing at it. Its `onOffToOn` callback runs your code every
-  time that note starts - switch scenes, fire a pulse, swap a video.
+Each of these uses the same building blocks as the example.
+
+- **No typing:** click `select1` (or any CHOP) and hover its preview to see channel
+  names. Drag a channel name onto a setting and choose **CHOP Reference** from the
+  menu that pops up. TouchDesigner writes the expression for you.
+- **One note = one action:** set a Select CHOP to a single note (e.g. `ch1n60`), then
+  add **Tab → DAT → CHOP Execute** and set its **CHOPs** setting to that Select. Its
+  code has an `onOffToOn` section that runs every time the note starts: switch scenes,
+  fire a pulse, swap a video.
 - **Different notes do different things:** use several Select CHOPs, one per note or
   range (e.g. `ch1n[60-64]`, or list names like `ch1n60 ch1n62`).
-- **Scale a 0–1 value to a range:** use a **Math** CHOP's **Range** page, e.g. map
-  0–1 to 0–360 for rotation.
-- **Pitch bend as a wobble:** reference `ch1bend` (-1 to 1) in a Transform's rotate
-  or offset.
-- **Already have a project built for a real MIDI keyboard?** Wire `virtual_midi`'s
-  output in where your **MIDI In** CHOP's output went - the channel names match.
-  (Only the pitch-bend channel name may differ; fix it with a **Rename** CHOP.) Or
-  use real MIDI instead (section 6), which needs no rewiring at all.
+- **Scale a 0–1 value to another range:** on a **Math** CHOP's **Range** page, map
+  `From Range` 0–1 to `To Range` e.g. 0–360 for rotation.
+- **Already have a project built for a real MIDI keyboard?** Point it at
+  `virtual_midi/out1` instead of your **MIDI In** CHOP (or wire `virtual_midi`'s
+  right-edge output where the MIDI In's output went). The channel names match; only
+  the pitch-bend name may differ, which a **Rename** CHOP fixes. Or use real MIDI
+  (section 6), which needs no rewiring at all.
 
 ### Working tips
 
-- Turn the controller **OFF** while you are building (typing node names would
-  otherwise play notes), and **ON** when you want to perform.
-- The sequencer keeps playing while the controller is OFF - OFF only stops keyboard
-  listening.
+- **Turn the controller OFF while building** (typing node names would otherwise play
+  notes), and **ON** when you want to play it. The sequencer keeps playing while it's
+  OFF - OFF only stops it listening to your keyboard.
 - Keep the controller's **View...** window open beside your output window while you
   perform.
 
@@ -334,7 +445,8 @@ is smoother when you only need TouchDesigner.
 ## 7. Advanced: playing notes from a script
 
 Anything you can click, a script can do too. This is useful for timed shows or
-generated music. Create a **Text DAT**, paste, and right-click → **Run Script**:
+generated music. Add a Text node (**Tab → DAT → Text**), right-click it → **Edit Contents**, paste
+this in, close the editor, then right-click it → **Run Script**:
 
 ```python
 # (note number, start time in milliseconds)   60 = middle C

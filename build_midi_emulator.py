@@ -153,12 +153,12 @@ def panic():
 
 def onKey(dat, key, character, alt, lAlt, rAlt, ctrl, lCtrl, rCtrl,
           shift, lShift, rShift, state, time):
+    if not comp.par.Active.eval():          # OFF: the keyboard is all yours
+        return
     k = (key or '').lower()
     gui = op('gui_exec').module
     if state and gui.wants_key(k):          # typing a lane value: keys go there
         gui.type_key(k, character or '')
-        return
-    if not comp.par.Active.eval():
         return
 
     if state:
