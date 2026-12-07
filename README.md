@@ -81,9 +81,10 @@ No need to run the script again.
    [ A ][ S ][ D ][ F ][ G ][ H ][ J ][ K ][ L ][ ; ]
    ...a reminder of every keyboard shortcut...
  [ PLAY ] [ Tempo [####----] 120 BPM ] [ Clear ]   STEP SEQUENCER
-  C5  [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][#][ ]
-  ...                       (8 rows of notes)
-  C4  [#][ ][ ][ ] [ ][ ][ ][ ] [#][ ][ ][ ] [ ][ ][ ][ ]
+ [Notes -oct][Notes +oct]  [-] Length 32 [+]  [<] Bar 1 / 2 [>]  [Follow: ON]
+  B4  [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ]
+  ...                      (12 rows = one octave)
+  C4  [#][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ]
 ```
 
 ### Opening it
@@ -142,10 +143,21 @@ Holding a key down does not re-trigger the note.
 The grid at the bottom plays a looping pattern by itself, so you can build a beat or
 melody and keep both hands free for the rest of your project.
 
-- Each **row** is a note (the label on the left shows which). The bottom row is the
-  lowest. The rows follow the notes of a C major scale and move with **Octave**.
-- Each **column** is one step. There are 16 steps = one bar of 16th notes. The
-  slightly lighter groups of four columns mark the beats.
+- Each **row** is a note (the label on the left shows which). There are 12 rows, one
+  for every note in an octave, like a piano roll: darker rows are the black keys and
+  each **C** label is highlighted. The sequencer has its own notes - changing the
+  keyboard's **Octave** doesn't move your pattern.
+- **Notes -oct / Notes +oct** scroll the grid down or up an octave, so a pattern can
+  use any notes from the lowest to the highest. A button **lights up green** when there
+  are notes hidden in that direction.
+- Each **column** is one step (a 16th note). The screen shows one bar of 16 steps at a
+  time; the slightly lighter groups of four columns mark the beats.
+- **Length - / +** makes the loop shorter or longer, 4 steps at a time (type any
+  length from 1 to 1024 on the **Sequencer** settings page). Steps past the end are
+  dimmed. Shortening hides notes rather than deleting them, so lengthening again
+  brings them back.
+- **Bar < / >** shows the previous or next bar. With **Follow: ON**, the grid turns the
+  page by itself as the music plays; paging by hand switches Follow off.
 - **Click a square** to turn it on (orange). Click again to turn it off.
 - **Click and drag** to paint several squares at once. Starting on an empty square
   turns on everything you drag over; starting on an orange square turns them off.
@@ -154,7 +166,8 @@ melody and keep both hands free for the rest of your project.
 - Drag the **Tempo** slider to set the speed (40 – 240 BPM).
 - **Clear** empties the grid.
 
-A small starter pattern is already filled in. Press **PLAY** to hear it.
+A two-bar starter pattern is already filled in, with a bass line one octave down
+(press **Notes -oct** to see it). Press **PLAY** to hear it.
 
 Sequenced notes behave exactly like played ones: they light up the piano, appear on
 the output, and go out over MIDI if that is on. You can play along on the keyboard
@@ -311,11 +324,12 @@ With `m = op('virtual_midi/kb_callbacks').module` and
 | `m.play(60, vel=110, length_ms=500)` | Choose velocity and length |
 | `m.note_on('lead', 60)` / `m.note_off('lead')` | Hold a note until released (`'lead'` is any label) |
 | `m.panic()` | Stop all notes |
-| `s.set_pattern(['x...x...x...x...', '', '..x...x.'])` | Fill the sequencer grid (lowest row first, `x` = note) |
-| `s.set_cell(0, 4, True)` | Turn one square on (row, step; `False` = off) |
+| `s.set_pattern(['x...x...', '', '..x.'], low=60)` | Replace the pattern: row 1 is note `low`, each next row one note higher; `x` = play. Rows can be any length |
+| `s.set_note(4, 64, True)` | Turn one note on (step, note number; `False` = off) |
 | `s.clear()` | Empty the grid |
 | `op('virtual_midi').par.Seqplay = 1` | Start the sequencer (`0` stops it) |
 | `op('virtual_midi').par.Tempo = 90` | Set the tempo |
+| `op('virtual_midi').par.Seqlength = 64` | Set the loop length in steps |
 
 ---
 
@@ -331,12 +345,18 @@ also on the controller itself.
 | | **MIDI Channel** | MIDI channel 1–16 (changes the `ch1` in channel names) |
 | | **Mouse Sensitivity** | How far the mouse moves for a full bend / mod (C / V keys) |
 | | **Preview sound** | Same as the Sound button |
+| | **Sound buffer (ms)** | How much audio is queued for the speakers. Lower = less delay; too low crackles |
+| | **Sound sync offset (ms)** | Draws the sequencer's line and flashes this much later, to line up with the sound |
 | | **Panic** | Stop all notes |
 | Output | **Send to MIDI Out port** | Same as the MIDI Out button |
 | | **Lowest / Highest note channel** | Only output these notes (e.g. 48 to 84) for a tidier output |
 | | **Refresh channels** | Rebuild the output channels |
 | Sequencer | **Play sequencer** | Same as PLAY / STOP |
 | | **Tempo (BPM)** | Sequencer speed |
+| | **Length (steps)** | Loop length, 1 – 1024 |
+| | **Bar shown** | Which bar of 16 steps is on screen |
+| | **Follow playback** | Turn the page automatically while playing |
+| | **Lowest note shown** | The bottom row of the grid (60 = middle C) |
 | | **Clear pattern** | Empty the grid |
 
 ---
@@ -348,6 +368,16 @@ also on the controller itself.
 - **Typing node names plays notes** - click **ON** to turn it **OFF** while editing.
 - **No sound** - check **Sound** is ON and your computer's volume is up. The preview
   plays through your default audio output.
+- **The sound is a little behind the sequencer's line** - computers queue audio
+  before it reaches the speakers, so the preview sound always arrives slightly late.
+  To line them up, on the Controller settings page:
+  1. Lower **Sound buffer** (try 30) until you hear crackles, then raise it a little.
+  2. Press **PLAY** and adjust **Sound sync offset** until each beep lands exactly as
+     the line crosses its square.
+
+  This only moves the on-screen line and flashes. The notes sent to your project
+  and over MIDI stay on time. Running your project at 60 FPS instead of 30 also
+  tightens timing.
 - **Notes get stuck** - press **Esc** or **STOP ALL NOTES**. Check **Sustain** is off.
 - **Can't click the controller on the node** - use right-click → **View...**, or turn
   on the node's **viewer active** button (bottom-right corner).
@@ -365,8 +395,7 @@ also on the controller itself.
 Everything lives in `build_midi_emulator.py`; edit it and run it again.
 
 - **Key layout:** the `WHITE` and `BLACK` lists near the top.
-- **Sequencer notes:** the `ROWS` list in the sequencer section (exactly 8 numbers, semitones above C;
-  e.g. `[0, 3, 5, 7, 10, 12, 15, 17]` for a minor pentatonic feel).
+- **Longest sequencer pattern:** `SEQ_MAX_STEPS` near the top (default 1024 steps).
 
 ## License
 

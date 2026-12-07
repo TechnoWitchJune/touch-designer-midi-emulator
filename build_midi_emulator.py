@@ -26,12 +26,13 @@ What it builds (all inside one Container COMP named `virtual_midi`):
   midiout1    MIDI Out CHOP    - optional mirror to a real/virtual MIDI port
   out1        Out CHOP         - the component's output (wire this anywhere)
   gui_exec    Panel Execute DAT - makes the on-screen piano/buttons clickable
-  seq_exec    Execute DAT      - step sequencer clock (8 notes x 16 steps)
+  seq_exec    Execute DAT      - step sequencer (pattern + clock, up to 1024 steps)
   voice0-7, synth_mix, synth_out - preview synth: sine voices -> speakers
   key_*, btn_*, sl_*  Text COMPs - the on-screen controller itself
 """
 
 COMP_NAME = 'virtual_midi'
+SEQ_MAX_STEPS = 1024              # longest sequencer pattern (64 bars)
 SYNTH_VOICES = 8                  # max notes the preview synth plays at once
 TOX_FILE = 'virtual_midi.tox'
 
@@ -320,55 +321,61 @@ def onValueChange(par, prev):
 
 
 SEQ_EXEC = r'''
-# Execute DAT: the step sequencer clock. Runs once per frame.
-# Grid = 8 rows (notes) x 16 steps (16th notes). Row 0 is the lowest note.
+# Execute DAT: the step sequencer pattern and clock. Runs once per frame.
+# A pattern is a set of (step, note) pairs. The on-screen grid is a window
+# onto it: ROWS chromatic notes from `Seqlow` up, COLS steps of bar `Seqbar`.
 comp = parent()
-ROWS = [0, 2, 4, 5, 7, 9, 11, 12]   # C major scale from the current octave's C
-STEPS = 16
+ROWS, COLS = 12, 16                 # visible grid size (matches the GUI)
 
-def grid():
-    g = comp.fetch('seqgrid', None)
-    if not g or len(g) != len(ROWS):
-        g = [[False] * STEPS for _ in ROWS]
-        comp.store('seqgrid', g)
-    return g
+def notes():
+    return comp.fetch('seqnotes', set())
 
-def row_note(r):
-    return ROWS[r] + 12 * (int(comp.par.Octave.eval()) + 1)
+def _save(pattern):
+    comp.store('seqnotes', pattern)
+    _redraw()
 
-def set_cell(r, c, on):
-    g = grid()
-    if g[r][c] != on:
-        g[r][c] = on
-        comp.store('seqgrid', g)
-        _redraw()
+def length():
+    return max(1, int(comp.par.Seqlength.eval()))
+
+def bars():
+    return (length() + COLS - 1) // COLS
+
+def cell(r, c):
+    """Visible (row, column) -> (step, note)."""
+    return ((int(comp.par.Seqbar.eval()) - 1) * COLS + c,
+            int(comp.par.Seqlow.eval()) + r)
+
+def set_note(step, note, on):
+    pattern = set(notes())
+    if ((step, note) in pattern) != on:
+        (pattern.add if on else pattern.discard)((step, note))
+        _save(pattern)
 
 def _move_playhead(pos):
-    # Glide the playhead line to step position `pos` (float); None hides it.
+    # Glide the line to step position `pos` (float) if that step is on the
+    # visible bar; None (or another bar) hides it.
     ph, a, b = op('playhead'), op('seq_0_0'), op('seq_0_1')
     if ph and a and b:
-        ph.par.w = 0 if pos is None else 3
-        if pos is not None:
-            ph.par.x = a.par.x.eval() + pos * (b.par.x.eval() - a.par.x.eval())
+        col = None if pos is None else pos - cell(0, 0)[0]
+        visible = col is not None and 0 <= col < COLS
+        ph.par.w = 3 if visible else 0
+        if visible:
+            ph.par.x = a.par.x.eval() + col * (b.par.x.eval() - a.par.x.eval())
 
 def clear():
-    comp.store('seqgrid', [[False] * STEPS for _ in ROWS])
-    _redraw()
+    _save(set())
 
-def set_pattern(rows):
-    """rows: list of strings, lowest note first, e.g. ['x...x...', ...].
-    'x' = play, anything else = rest."""
-    g = [[False] * STEPS for _ in ROWS]
-    for r, line in enumerate(rows[:len(ROWS)]):
-        for c, ch in enumerate(line[:STEPS]):
-            g[r][c] = ch.lower() == 'x'
-    comp.store('seqgrid', g)
-    _redraw()
+def set_pattern(rows, low=60):
+    """rows: strings, lowest note first; row i is MIDI note low + i.
+    'x' = play, anything else = rest. Strings may be any length."""
+    _save({(c, low + r) for r, line in enumerate(rows)
+           for c, ch in enumerate(line) if ch.lower() == 'x'})
 
 def restart():
     comp.store('seqphase', 0.0)
     comp.store('seqlast', absTime.seconds)
     comp.store('seqstep', -1)
+    comp.store('seqview', -1)
     _redraw()
 
 def _redraw():
@@ -380,6 +387,7 @@ def onFrameStart(frame):
     if not comp.par.Seqplay.eval():
         if comp.fetch('seqstep', -1) != -1:
             comp.store('seqstep', -1)
+            comp.store('seqview', -1)
             _move_playhead(None)
             _redraw()
         return
@@ -389,18 +397,28 @@ def onFrameStart(frame):
     phase = comp.fetch('seqphase', 0.0) + (now - last) * steps_per_sec
     comp.store('seqlast', now)
     comp.store('seqphase', phase)
-    step = int(phase) % STEPS
-    _move_playhead(phase % STEPS)
+    # Notes fire on the true step. The playhead and flashes are drawn
+    # `Audiooffset` ms late so they line up with the (buffered) preview sound.
+    loop = length()
+    view = phase - float(comp.par.Audiooffset.eval()) / 1000.0 * steps_per_sec
+    view = view % loop if view >= 0 else None
+    view_step = -1 if view is None else int(view)
+    bar = view_step // COLS + 1                      # page turns with the line
+    if view_step >= 0 and comp.par.Seqfollow.eval() and comp.par.Seqbar.eval() != bar:
+        comp.par.Seqbar = bar
+    _move_playhead(view)
+    if view_step != comp.fetch('seqview', -1):
+        comp.store('seqview', view_step)
+        _redraw()
+    step = int(phase) % loop
     if step == comp.fetch('seqstep', -1):
         return
     comp.store('seqstep', step)
     kb = op('kb_callbacks').module
-    length = int(900.0 / steps_per_sec)     # 90% of a step, in ms
-    g = grid()
-    for r in range(len(ROWS)):
-        if g[r][step]:
-            kb.play(row_note(r), length_ms=length)
-    _redraw()
+    note_ms = int(900.0 / steps_per_sec)     # 90% of a step
+    for s, note in notes():
+        if s == step:
+            kb.play(note, length_ms=note_ms)  # redraws via midi_chans
     return
 
 def onFrameEnd(frame):
@@ -455,7 +473,8 @@ def update():
     toggles = (('btn_active', comp.par.Active, 'ON', 'OFF'),
                ('btn_sustain', comp.par.Sustain, 'Sustain: ON', 'Sustain (Q)'),
                ('btn_midi', comp.par.Mirrormidi, 'MIDI Out: ON', 'MIDI Out: off'),
-               ('btn_sound', comp.par.Sound, 'Sound: ON', 'Sound: off'))
+               ('btn_sound', comp.par.Sound, 'Sound: ON', 'Sound: off'),
+               ('btn_seqfollow', comp.par.Seqfollow, 'Follow: ON', 'Follow: off'))
     for name, par, txt_on, txt_off in toggles:
         w = op(name)
         if w:
@@ -477,30 +496,49 @@ def update():
 
 SEQ_OFF, SEQ_OFF_BEAT = (0.17, 0.17, 0.2), (0.24, 0.24, 0.28)
 SEQ_ON, SEQ_HEAD, SEQ_HIT = (0.95, 0.6, 0.15), (0.35, 0.4, 0.5), (1.0, 0.9, 0.4)
+SEQ_PAST, LBL_C, LBL = (0.1, 0.1, 0.11), (0.2, 0.3, 0.45), (0.08, 0.08, 0.1)
+BLACK_NOTES = {1, 3, 6, 8, 10}         # rows drawn darker, like a piano roll
 
 def _update_sequencer(octave):
     seq = op('seq_exec')
     if seq is None:
         return
     s = seq.module
-    g = s.grid()
-    head = comp.fetch('seqstep', -1)
-    for r in range(len(s.ROWS)):
+    pattern, loop = s.notes(), s.length()
+    head = comp.fetch('seqview', -1)       # delayed to match the sound
+    low = int(comp.par.Seqlow.eval())
+    for r in range(s.ROWS):
+        n = low + r
         lbl = op('seqlbl_%d' % r)
         if lbl:
-            n = s.row_note(r)
             _set(lbl, 'text', '%s%d' % (NAMES[n % 12], n // 12 - 1))
-        for c in range(s.STEPS):
+            _col(lbl, LBL_C if n % 12 == 0 else LBL)
+        for c in range(s.COLS):
             w = op('seq_%d_%d' % (r, c))
             if w is None:
                 continue
-            if g[r][c]:
-                rgb = SEQ_HIT if c == head else SEQ_ON
-            elif c == head:
+            step, note = s.cell(r, c)
+            if step >= loop:
+                rgb = SEQ_PAST
+            elif (step, note) in pattern:
+                rgb = SEQ_HIT if step == head else SEQ_ON
+            elif step == head:
                 rgb = SEQ_HEAD
             else:
                 rgb = SEQ_OFF_BEAT if (c // 4) % 2 == 0 else SEQ_OFF
+                if note % 12 in BLACK_NOTES:
+                    rgb = tuple(v * 0.75 for v in rgb)
             _col(w, rgb)
+    # light the scroll buttons when notes are hidden above / below the window
+    for name, hidden in (('btn_sequp', any(n >= low + s.ROWS for _, n in pattern)),
+                         ('btn_seqdown', any(n < low for _, n in pattern))):
+        if op(name):
+            _col(op(name), BTN_ON if hidden else BTN)
+    if op('lbl_seqlen'):
+        _set(op('lbl_seqlen'), 'text', 'Length %d' % loop)
+    if op('lbl_seqbar'):
+        _set(op('lbl_seqbar'), 'text',
+             'Bar %d / %d' % (int(comp.par.Seqbar.eval()), s.bars()))
     playing = bool(comp.par.Seqplay.eval())
     if op('btn_seqplay'):
         _set(op('btn_seqplay'), 'text', 'STOP' if playing else 'PLAY')
@@ -525,19 +563,35 @@ def _slider(w):
     op('mouse_exec').module.send_wheels()
     op('midi_chans').cook(force=True)
 
-FLIP = {'btn_active': 'Active', 'btn_sustain': 'Sustain',
-        'btn_midi': 'Mirrormidi', 'btn_sound': 'Sound', 'btn_seqplay': 'Seqplay'}
+FLIP = {'btn_active': 'Active', 'btn_sustain': 'Sustain', 'btn_midi': 'Mirrormidi',
+        'btn_sound': 'Sound', 'btn_seqplay': 'Seqplay', 'btn_seqfollow': 'Seqfollow'}
+# -/+ buttons: (parameter, step). Limits come from the parameter's own min/max.
+NUDGE = {'btn_octdown': ('Octave', -1), 'btn_octup': ('Octave', 1),
+         'btn_seqdown': ('Seqlow', -12), 'btn_sequp': ('Seqlow', 12),
+         'btn_seqshorter': ('Seqlength', -4), 'btn_seqlonger': ('Seqlength', 4),
+         'btn_seqprev': ('Seqbar', -1), 'btn_seqnext': ('Seqbar', 1)}
+
+def _nudge(name, delta):
+    par = comp.par[name]
+    hi = op('seq_exec').module.bars() if name == 'Seqbar' else par.max
+    par.val = int(max(par.min, min(hi, par.eval() + delta)))
+    if name == 'Seqbar':
+        comp.par.Seqfollow = False          # paging by hand stops auto-follow
+    comp.par.Seqbar = min(int(comp.par.Seqbar.eval()), op('seq_exec').module.bars())
 
 def _paint(w):
     # While dragging, the clicked square keeps reporting u/v (beyond 0..1),
     # so convert to panel pixels and set whichever square is under the mouse.
     px = w.par.x.eval() + w.panel.u * w.par.w.eval()
     py = w.par.y.eval() + w.panel.v * w.par.h.eval()
+    s = op('seq_exec').module
     for cell in comp.findChildren(name='seq_*', depth=1):
         x, y = cell.par.x.eval(), cell.par.y.eval()
         if x <= px < x + cell.par.w.eval() and y <= py < y + cell.par.h.eval():
             _, r, c = cell.name.split('_')
-            op('seq_exec').module.set_cell(int(r), int(c), comp.fetch('seqpaint', True))
+            step, note = s.cell(int(r), int(c))
+            if step < s.length():               # dimmed squares ignore clicks
+                s.set_note(step, note, comp.fetch('seqpaint', True))
             return
 
 def onOffToOn(panelValue):
@@ -552,18 +606,17 @@ def onOffToOn(panelValue):
         _slider(w)
     elif n.startswith('seq_'):
         # paint mode = opposite of the clicked square; dragging applies it
+        s = op('seq_exec').module
         _, r, c = n.split('_')
-        comp.store('seqpaint', not op('seq_exec').module.grid()[int(r)][int(c)])
+        comp.store('seqpaint', s.cell(int(r), int(c)) not in s.notes())
         _paint(w)
     elif n in FLIP:
         par = comp.par[FLIP[n]]
         par.val = not par.eval()
+    elif n in NUDGE:
+        _nudge(*NUDGE[n])
     elif n == 'btn_seqclear':
         op('seq_exec').module.clear()
-    elif n == 'btn_octdown':
-        comp.par.Octave = max(-1, int(comp.par.Octave.eval()) - 1)
-    elif n == 'btn_octup':
-        comp.par.Octave = min(8, int(comp.par.Octave.eval()) + 1)
     elif n == 'btn_panic':
         KB().panic()
     return
@@ -641,6 +694,8 @@ def build_parameters(comp):
     _add_int(page, 'Velocity', 'Velocity (keys 1-9)', 100, 1, 127)
     _add_toggle(page, 'Sustain', 'Sustain (Q)', False)
     _add_toggle(page, 'Sound', 'Preview sound', True)
+    _add_int(page, 'Audiolatency', 'Sound buffer (ms)', 50, 10, 500)
+    _add_int(page, 'Audiooffset', 'Sound sync offset (ms)', 60, 0, 500)
     _add_int(page, 'Midichannel', 'MIDI Channel', 1, 1, 16)
     p = _first(page.appendFloat('Mousesens', label='Mouse Sensitivity'))
     p.min, p.normMin, p.normMax = 0.0, 0.0, 5.0
@@ -656,6 +711,10 @@ def build_parameters(comp):
 
     page3 = comp.appendCustomPage('Sequencer')
     _add_toggle(page3, 'Seqplay', 'Play sequencer', False)
+    _add_int(page3, 'Seqlength', 'Length (steps)', 16, 1, SEQ_MAX_STEPS)
+    _add_int(page3, 'Seqbar', 'Bar shown', 1, 1, SEQ_MAX_STEPS // 16)
+    _add_toggle(page3, 'Seqfollow', 'Follow playback', True)
+    _add_int(page3, 'Seqlow', 'Lowest note shown', 60, 0, 127 - 11)
     p = _first(page3.appendFloat('Tempo', label='Tempo (BPM)'))
     p.min, p.max, p.normMin, p.normMax = 40, 240, 40, 240
     p.clampMin = p.clampMax = True
@@ -724,6 +783,11 @@ def build_network(comp):
     speakers = comp.create(audiodeviceoutCHOP, 'synth_out')
     speakers.nodeX, speakers.nodeY = 600, -600
     speakers.inputConnectors[0].connect(mix)
+    buf = getattr(speakers.par, 'bufferlength', None)   # seconds
+    if buf is not None:
+        buf.expr = "parent().par.Audiolatency.eval() / 1000.0"
+    else:
+        print('  (note) synth_out has no "bufferlength" - Sound buffer setting inactive')
 
     pexec = comp.create(parameterexecuteDAT, 'par_exec')
     pexec.text = PAR_EXEC.strip() + '\n'
@@ -742,7 +806,7 @@ def build_network(comp):
 # On-screen GUI
 # ---------------------------------------------------------------------------
 
-SEQ_H = 265                       # height of the sequencer area (bottom)
+SEQ_H = 410                       # height of the sequencer area (bottom)
 GUI_W, GUI_H = 860, 340 + SEQ_H
 KEY_W, KEY_GAP = 80, 4
 # (computer key, semitone above the octave's C, is_white)
@@ -793,9 +857,21 @@ def _widget(comp, name, x, y, w, h, text='', size=14, rgb=(0.24, 0.24, 0.27),
 
 
 def build_sequencer_gui(comp):
-    """Bottom area: 8 x 16 step grid with play / tempo / clear above it."""
-    rows, steps = 8, 16
-    y = 222
+    """Bottom area: 12 x 16 window onto the pattern, two control rows above."""
+    rows, steps = 12, 16                 # must match ROWS, COLS in SEQ_EXEC
+    y = 326
+    _widget(comp, 'btn_seqdown', 10, y, 90, 34, 'Notes -oct', 13)
+    _widget(comp, 'btn_sequp', 106, y, 90, 34, 'Notes +oct', 13)
+    _widget(comp, 'btn_seqshorter', 210, y, 36, 34, '-', 18)
+    _widget(comp, 'lbl_seqlen', 250, y, 110, 34, 'Length 16', 14,
+            rgb=(0.08, 0.08, 0.1))
+    _widget(comp, 'btn_seqlonger', 364, y, 36, 34, '+', 18)
+    _widget(comp, 'btn_seqprev', 414, y, 36, 34, '<', 18)
+    _widget(comp, 'lbl_seqbar', 454, y, 120, 34, 'Bar 1 / 1', 14,
+            rgb=(0.08, 0.08, 0.1))
+    _widget(comp, 'btn_seqnext', 578, y, 36, 34, '>', 18)
+    _widget(comp, 'btn_seqfollow', 628, y, 120, 34, 'Follow: ON', 13)
+    y = 366
     _widget(comp, 'btn_seqplay', 10, y, 100, 36, 'PLAY', 16)
     _widget(comp, 'sl_tempo', 118, y, 300, 36, 'Tempo', 13)
     _widget(comp, 'btn_seqclear', 426, y, 90, 36, 'Clear', 14)
@@ -916,17 +992,15 @@ def build():
     build_network(comp)
     build_gui(comp)
     comp.viewer = True            # show the GUI right on the node
-    # starter pattern (lowest row first) so PLAY makes sound straight away
-    comp.op('seq_exec').module.set_pattern([
-        'x.......x.......',   # C
-        '................',   # D
-        '....x.......x...',   # E
-        '................',   # F
-        '..x...x...x...x.',   # G
-        '................',   # A
-        '................',   # B
-        '..............x.',   # C (octave up)
-    ])
+    # starter pattern: 2-bar melody in view, bass an octave below (scroll
+    # down to see it - the "Notes -oct" button lights up to say it's there)
+    seq = comp.op('seq_exec').module
+    comp.par.Seqlength = 32
+    melody = [60, 67, 64, 67, 69, 67, 64, 67, 62, 69, 65, 69, 71, 67, 62, 67]
+    for i, note in enumerate(melody):
+        seq.set_note(i * 2, note, True)
+    for step, note in ((0, 48), (8, 48), (16, 43), (24, 43)):
+        seq.set_note(step, note, True)
 
     path = project.folder + '/' + TOX_FILE
     comp.save(path)
