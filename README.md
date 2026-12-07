@@ -1,21 +1,38 @@
 # Virtual MIDI Controller for TouchDesigner
 
-Play TouchDesigner like a MIDI keyboard using only your **computer keyboard and mouse**.
-No MIDI hardware needed.
+Play and sequence TouchDesigner like a MIDI keyboard using only your **computer
+keyboard and mouse**. No MIDI hardware needed.
 
-- Keys on your keyboard become piano notes
-- Number keys set how hard you "hit" the notes (velocity)
-- Hold **C** and move the mouse to bend pitch; hold **V** and move the mouse for the mod wheel
-- **Q** works as a sustain pedal
+- An on-screen **piano** you can click, or play with your computer keyboard
+- **Velocity, mod wheel and pitch bend** sliders
+- A **step sequencer**: click squares on a grid to build a looping pattern
+- Sustain, octave shift, and a "stop all notes" button
+- Outputs everything as ordinary TouchDesigner channels, so any visual, sound or
+  parameter can react to it
 - Optionally sends real MIDI to other apps (Ableton, VCV Rack, synths...)
 
-You run one Python file inside TouchDesigner, and it builds a ready-to-use component
-(a `.tox` file) for you. Think of a `.tox` like a prefab: one box you drop into any
+You run one script inside TouchDesigner, and it builds a ready-to-use component
+(a `.tox` file). Think of a `.tox` like a prefab: a single box you can drop into any
 project, with all the wiring hidden inside.
+
+**All you need is TouchDesigner** (the free Non-Commercial version works):
+<https://derivative.ca/download>. Nothing else to install.
+
+## Contents
+
+1. [Get the script](#1-get-the-script)
+2. [Build the controller](#2-build-the-controller)
+3. [A tour of the controller](#3-a-tour-of-the-controller)
+4. [The step sequencer](#4-the-step-sequencer)
+5. [Using it in your project (end to end)](#5-using-it-in-your-project-end-to-end)
+6. [Sending real MIDI to other apps](#6-sending-real-midi-to-other-apps)
+7. [Advanced: playing notes from a script](#7-advanced-playing-notes-from-a-script)
+8. [Settings reference](#8-settings-reference)
+9. [Troubleshooting](#9-troubleshooting)
 
 ---
 
-## 1. Download the script from GitHub
+## 1. Get the script
 
 1. Open this repository's page on GitHub in your web browser.
 2. Click the file **`build_midi_emulator.py`**.
@@ -23,75 +40,75 @@ project, with all the wiring hidden inside.
    right of the file view).
    - Or: click the green **Code** button on the main repo page, then **Download ZIP**,
      and unzip it.
-4. Put the file somewhere easy to find, like your Desktop or your TouchDesigner
-   project folder.
+4. Put the file somewhere easy to find, like your Desktop or your project folder.
 
-## 2. Install dependencies
+## 2. Build the controller
 
-**Good news: there is nothing to install for Python.**
-TouchDesigner comes with its own built-in copy of Python, and this script only uses
-what is already inside TouchDesigner. You do **not** need to install Python, `pip`,
-or any packages on Windows, macOS, or Linux.
-
-The only thing you need is **TouchDesigner** itself (the free Non-Commercial version
-works): <https://derivative.ca/download>
-
-### Optional: a virtual MIDI port (only if you want to send MIDI to other apps)
-
-Skip this unless you want the controller to also show up as a MIDI device in other
-programs, or your project already listens to a **MIDI In** node you don't want to rewire.
-
-**macOS** (built in, nothing to download)
-1. Open **Audio MIDI Setup** (Applications → Utilities).
-2. Menu **Window → Show MIDI Studio**.
-3. Double-click **IAC Driver**.
-4. Tick **Device is online**. Make sure there is at least one bus listed
-   (click **+** to add one). Click **Apply**.
-
-**Windows** (needs a small free program)
-1. Download and install **loopMIDI** by Tobias Erichsen:
-   <https://www.tobias-erichsen.de/software/loopmidi.html>
-2. Open loopMIDI, type a name like `Virtual MIDI`, and click **+**.
-3. Leave loopMIDI running while you use TouchDesigner.
-
-> **Important:** TouchDesigner only looks for MIDI devices when it starts. Create the
-> virtual port **before** opening TouchDesigner (or save and restart it afterwards).
-
----
-
-## 3. Build the component in TouchDesigner
+You only do this once. Afterwards you just reuse the `.tox` file it creates.
 
 1. Open TouchDesigner and open your project (or start a new one).
-2. Save the project once (**File → Save**). The `.tox` file will be saved next to it.
-3. In the network area, press **Tab** to open the node menu, click the **DAT** tab,
-   and choose **Text**. A Text node appears.
-4. Open `build_midi_emulator.py` in any text editor (Notepad, TextEdit), select
-   everything, and copy it.
-5. In TouchDesigner, click the Text node, then click the small **edit** button
-   (or right-click it → **Edit Contents**), paste, and close the editor.
-   - Tip: you can also just drag the `.py` file from your Desktop onto the network;
-     TouchDesigner makes a Text node from it automatically.
-6. Right-click the Text node → **Run Script**.
+2. **Save the project** once (**File → Save**). The `.tox` file is saved next to it.
+3. Drag `build_midi_emulator.py` from your Desktop/Finder/Explorer straight onto the
+   network area. TouchDesigner turns it into a **Text** node holding the script.
+   - If dragging doesn't work: press **Tab**, choose the **DAT** tab, pick **Text**.
+     Open the script in Notepad/TextEdit, copy everything, then right-click the new
+     Text node → **Edit Contents**, paste, and close the editor.
+4. Right-click the Text node → **Run Script**.
 
-You should now see a new blue node called **`virtual_midi`**, and a file named
-**`virtual_midi.tox`** next to your project. To check for messages, open the
-**Textport** (menu **Dialogs → Textport and DATs**); it should say
-`Built ... and saved ...`.
+A new blue node called **`virtual_midi`** appears, showing a small piano and a grid.
+A file named **`virtual_midi.tox`** is saved next to your project.
 
-Running the script again rebuilds the component from scratch (it replaces the old one).
+To check for messages, open the **Textport** (menu **Dialogs → Textport and DATs**).
+It should say `Built ... and saved ...`. Lines starting with `(note)` are harmless.
+
+Running the script again rebuilds the controller from scratch (it replaces the old one,
+including any pattern you made - see [Keeping your work](#keeping-your-work)).
 
 ### Using it in other projects
 
 Drag **`virtual_midi.tox`** from your file browser onto any TouchDesigner network.
-That's it - no need to run the script again.
+No need to run the script again.
 
 ---
 
-## 4. Playing it
+## 3. A tour of the controller
 
-The controller listens to your keyboard **anywhere** in TouchDesigner (except while
-you are typing in a text editor). Turn it off with the **Active** switch when you
-want to type normally.
+```
+ [ ON ] [<] Octave 4 [>] [Sustain (Q)] [MIDI Out: off] [STOP ALL NOTES (Esc)]
+ [ Velocity [#####-----] 100 ] [ Mod [----] 0% ] [ Bend [---##---] +0.00 ]
+       [W ]  [E ]        [T ]  [Y ]  [U ]        [O ]  [P ]
+   [ A ][ S ][ D ][ F ][ G ][ H ][ J ][ K ][ L ][ ; ]
+   ...a reminder of every keyboard shortcut...
+ [ PLAY ] [ Tempo [####----] 120 BPM ] [ Clear ]   STEP SEQUENCER
+  C5  [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][#][ ]
+  ...                       (8 rows of notes)
+  C4  [#][ ][ ][ ] [ ][ ][ ][ ] [#][ ][ ][ ] [ ][ ][ ][ ]
+```
+
+### Opening it
+
+- **Best:** right-click the `virtual_midi` node → **View...**. It opens as its own
+  window you can resize and keep beside your work.
+- **Or:** click it right on the node. First turn on the node's small **viewer active**
+  button (bottom-right corner of the node).
+
+### Clicking
+
+- **Piano keys** - click to play. Each key shows its computer key and the note it
+  plays (e.g. `A / C4`). Keys turn **blue** while they sound, however they were played.
+- **ON / OFF** - turns keyboard listening on or off. Turn it **off while you are
+  building your project**, so typing node names doesn't play notes.
+- **< / >** - octave down / up.
+- **Sustain** - notes keep ringing until you turn it off.
+- **MIDI Out** - also send real MIDI (see section 6).
+- **STOP ALL NOTES** - emergency stop for stuck notes.
+- **Sliders** - click and drag across them. Pitch bend springs back to the centre
+  when you let go, like a real wheel. The mod wheel stays where you leave it.
+
+### Keyboard shortcuts
+
+The controller hears your keyboard **anywhere** in TouchDesigner (except while typing
+in a text editor), as long as it is **ON**.
 
 ```
  Black keys:   W  E     T  Y  U     O  P
@@ -107,92 +124,239 @@ want to type normally.
 | **1 – 9** | Velocity: 1 = softest, 9 = loudest |
 | **Shift** + note | Play that note at full velocity (accent) |
 | **Alt / Option** + note | Play that note softly |
-| **Q** | Sustain pedal on/off (notes keep ringing until you turn it off) |
-| **C** + move mouse left/right | Pitch bend (springs back to centre when you let go of C) |
+| **Q** | Sustain on / off |
+| **C** + move mouse left/right | Pitch bend (springs back when you let go of C) |
 | **V** + move mouse up/down | Mod wheel (stays where you leave it) |
 | **Ctrl** while holding C or V | Fine control (10× slower) |
-| **Esc** | Panic: stop all notes |
+| **Esc** | Stop all notes |
 
-Holding a key down does not re-trigger the note - key repeat is ignored.
-
-### The settings panel
-
-Click the `virtual_midi` node and look at the parameter panel on the right.
-
-**Controller page**
-- **Active** - on/off switch for the whole controller
-- **Octave**, **Velocity**, **Sustain** - same as the keys above, but clickable
-- **MIDI Channel** - which MIDI channel (1-16) notes are sent on
-- **Mouse Sensitivity** - how far the mouse must move for a full bend
-- **Panic** - stop all notes
-
-**Output page**
-- **Send to MIDI Out port** - also send real MIDI (see section 5)
-- **Lowest / Highest note channel** - limit how many note channels the output has
-  (e.g. 48 to 84) to keep things tidy
-- **Refresh channels** - rebuild the output channels
+Holding a key down does not re-trigger the note.
 
 ---
 
-## 5. Connecting it to your project
+## 4. The step sequencer
 
-You have two choices. Pick whichever matches how your project is built.
+The grid at the bottom plays a looping pattern by itself, so you can build a beat or
+melody and keep both hands free for the rest of your project.
 
-### Option A - Wire it in directly (easiest, most precise)
+- Each **row** is a note (the label on the left shows which). The bottom row is the
+  lowest. The rows follow the notes of a C major scale and move with **Octave**.
+- Each **column** is one step. There are 16 steps = one bar of 16th notes. The
+  slightly lighter groups of four columns mark the beats.
+- **Click a square** to turn it on (orange). Click again to turn it off.
+- **PLAY / STOP** starts and stops the loop. A lighter column shows where it is.
+- Drag the **Tempo** slider to set the speed (40 – 240 BPM).
+- **Clear** empties the grid.
 
-The `virtual_midi` node has an output on its right side. Connect it to anything that
-takes CHOP channels. It outputs channels named the same way a **MIDI In** CHOP does:
+A small starter pattern is already filled in. Press **PLAY** to hear it.
+
+Sequenced notes behave exactly like played ones: they light up the piano, appear on
+the output, and go out over MIDI if that is on. You can play along on the keyboard
+while the pattern runs. Velocity comes from the **Velocity** slider.
+
+### Keeping your work
+
+Your pattern and settings are saved **inside your project** whenever you save the
+project (**File → Save**). To keep a pattern for other projects, right-click
+`virtual_midi` → **Save Component .tox...** and save it under a new name.
+Re-running the build script resets everything, so only do that to start fresh.
+
+---
+
+## 5. Using it in your project (end to end)
+
+### What comes out of it
+
+The `virtual_midi` node has **two outputs** on its right side. Wire them like any
+other node.
+
+**Output 1 - the controller's state** (one channel per item):
 
 | Channel | Meaning |
 |---|---|
-| `ch1n60` | Note 60 (middle C) on MIDI channel 1. `0` = off, otherwise velocity from 0 to 1 |
+| `ch1n60` | Note 60 (middle C). `0` = off, otherwise its velocity from 0 to 1 |
+| `ch1n61`, `ch1n62`... | Every other note, same idea (`ch1n0` to `ch1n127`) |
 | `ch1c1` | Mod wheel, 0 to 1 |
-| `ch1c64` | Sustain pedal, 0 or 1 |
+| `ch1c64` | Sustain, 0 or 1 |
 | `ch1bend` | Pitch bend, -1 to 1 (0 = centre) |
 | `octave`, `velocity` | Current settings, handy for on-screen labels |
 
-If your project already uses a **MIDI In** CHOP, you can usually replace it with
-`virtual_midi` and keep everything after it the same. (The pitch-bend channel name
-may differ from what your MIDI In node uses - rename it with a **Rename** CHOP if needed.)
+These are named exactly like a **MIDI In** CHOP's channels. (`ch1` is the MIDI
+channel; change it with **MIDI Channel** in the settings.)
 
-There is also a second output (`out_events`) from an **Event** CHOP: one sample per
-playing note with a built-in attack/decay/sustain/release envelope. Useful for
-spawning visuals per note.
+**Output 2 - one entry per playing note**, each with a smooth attack/release envelope.
+Use it when you want "one thing per note", e.g. a shape that fades in and out.
 
-### Option B - Send real MIDI (no rewiring, works with other apps)
+### Worked example: a circle that pulses with the music
 
-1. Set up a virtual MIDI port (section 2).
-2. Dive into `virtual_midi` (select it and press **I**), click **`midiout1`**, and
-   choose your IAC / loopMIDI port as its device. Press **U** to go back up.
-3. Turn on **Send to MIDI Out port** on the Output page.
-4. In your project's **MIDI In** CHOP - or in Ableton, VCV Rack, etc. - choose the
-   same port as the input.
+This takes about five minutes and shows the whole workflow.
 
-Now the controller behaves like a plugged-in MIDI keyboard. MIDI is limited to
-128 steps per control, so Option A is smoother when you only need TouchDesigner.
+1. **Add the controller.** Build it (section 2) or drag in `virtual_midi.tox`.
+   Press **PLAY** on its sequencer so notes are coming out.
+2. **Pick out the notes.** Press **Tab**, choose **CHOP → Select**. Wire the left
+   output of `virtual_midi` into it. In its parameters set **Channel Names** to
+   `ch1n*` (the `*` means "all notes").
+3. **Combine them.** Add a **Math** CHOP after the Select. On its **OP** page set
+   **Combine Channels** to **Maximum**. Now there is one channel that rises whenever
+   *any* note plays.
+4. **Smooth it.** Add a **Lag** CHOP after the Math and set **Lag** to about `0.1`
+   and `0.3`. The value now glides instead of jumping.
+5. **Make something to move.** Add a **TOP → Circle**. Click its **Radius**
+   parameter and type:
+
+   ```
+   0.1 + op('lag1')[0] * 0.3
+   ```
+
+   (Use the name of your Lag node if it isn't `lag1`.) The circle now pulses with
+   every note.
+6. **Add colour from the mod wheel.** In the Circle's **Fill Color** red field, type:
+
+   ```
+   op('virtual_midi/out1')['ch1c1']
+   ```
+
+   Drag the **Mod** slider and the colour follows.
+7. **Show it.** Wire the Circle into a **Null** TOP, and view it or send it to your
+   output/projector as usual.
+
+That's the whole pattern: **controller → Select the channels you want → shape them
+(Math, Lag, Filter) → reference them in any parameter.**
+
+### Other common recipes
+
+- **No typing:** select a CHOP, click its viewer, then **drag a channel name onto a
+  parameter** and choose **CHOP Reference**. TouchDesigner writes the expression.
+- **One note = one action:** Select a single note (e.g. `ch1n60`), then add a
+  **CHOP Execute DAT** pointing at it. Its `onOffToOn` callback runs your code every
+  time that note starts - switch scenes, fire a pulse, swap a video.
+- **Different notes do different things:** use several Select CHOPs, one per note or
+  range (e.g. `ch1n[60-64]`, or list names like `ch1n60 ch1n62`).
+- **Scale a 0–1 value to a range:** use a **Math** CHOP's **Range** page, e.g. map
+  0–1 to 0–360 for rotation.
+- **Pitch bend as a wobble:** reference `ch1bend` (-1 to 1) in a Transform's rotate
+  or offset.
+- **Already have a project built for a real MIDI keyboard?** Wire `virtual_midi`'s
+  output in where your **MIDI In** CHOP's output went - the channel names match.
+  (Only the pitch-bend channel name may differ; fix it with a **Rename** CHOP.) Or
+  use real MIDI instead (section 6), which needs no rewiring at all.
+
+### Working tips
+
+- Turn the controller **OFF** while you are building (typing node names would
+  otherwise play notes), and **ON** when you want to perform.
+- The sequencer keeps playing while the controller is OFF - OFF only stops keyboard
+  listening.
+- Keep the controller's **View...** window open beside your output window while you
+  perform.
 
 ---
 
-## Troubleshooting
+## 6. Sending real MIDI to other apps
 
-- **Nothing happens when I press keys** - check **Active** is on, and that you are
-  not typing in a text editor window. Make sure the timeline is playing (the
-  play button at the bottom of the window).
-- **Notes get stuck** - press **Esc** or the **Panic** button. Check **Sustain** is off.
+Only needed if you want the controller to show up as a MIDI device in other programs
+(Ableton, VCV Rack, a synth), or in a project that reads from a **MIDI In** node you
+don't want to rewire.
+
+**Step 1 - create a virtual MIDI cable** (do this *before* opening TouchDesigner, which
+only looks for MIDI devices when it starts):
+
+- **Mac** (built in): open **Audio MIDI Setup** (Applications → Utilities) → menu
+  **Window → Show MIDI Studio** → double-click **IAC Driver** → tick **Device is
+  online** → make sure a bus is listed (click **+** if not) → **Apply**.
+- **Windows**: install the free **loopMIDI**
+  (<https://www.tobias-erichsen.de/software/loopmidi.html>), type a name like
+  `Virtual MIDI`, click **+**, and leave it running.
+
+**Step 2 - point the controller at it:** select `virtual_midi`, press **I** to go
+inside, click **`midiout1`**, and choose your IAC / loopMIDI port as its device. Press
+**U** to come back out.
+
+**Step 3 - switch it on:** click **MIDI Out** on the controller so it says **ON**.
+
+**Step 4 - listen:** in the other app (or a TouchDesigner **MIDI In** CHOP), choose the
+same port as the MIDI input.
+
+Real MIDI has only 128 steps per control, so wiring the outputs directly (section 5)
+is smoother when you only need TouchDesigner.
+
+---
+
+## 7. Advanced: playing notes from a script
+
+Anything you can click, a script can do too. This is useful for timed shows or
+generated music. Create a **Text DAT**, paste, and right-click → **Run Script**:
+
+```python
+# (note number, start time in milliseconds)   60 = middle C
+melody = [(60, 0), (64, 250), (67, 500), (72, 750), (67, 1000), (64, 1250)]
+
+for note, start in melody:
+    run("op('virtual_midi/kb_callbacks').module.play(%d, length_ms=200)" % note,
+        delayMilliSeconds=start)
+```
+
+With `m = op('virtual_midi/kb_callbacks').module` and
+`s = op('virtual_midi/seq_exec').module`:
+
+| Command | What it does |
+|---|---|
+| `m.play(60)` | Play note 60 for 250 ms at the current velocity |
+| `m.play(60, vel=110, length_ms=500)` | Choose velocity and length |
+| `m.note_on('lead', 60)` / `m.note_off('lead')` | Hold a note until released (`'lead'` is any label) |
+| `m.panic()` | Stop all notes |
+| `s.set_pattern(['x...x...x...x...', '', '..x...x.'])` | Fill the sequencer grid (lowest row first, `x` = note) |
+| `s.clear()` | Empty the grid |
+| `op('virtual_midi').par.Seqplay = 1` | Start the sequencer (`0` stops it) |
+| `op('virtual_midi').par.Tempo = 90` | Set the tempo |
+
+---
+
+## 8. Settings reference
+
+Click `virtual_midi` and look at the parameter panel on the right. Most of these are
+also on the controller itself.
+
+| Page | Setting | What it does |
+|---|---|---|
+| Controller | **Active** | Keyboard listening on/off |
+| | **Octave**, **Velocity**, **Sustain** | Same as the on-screen controls |
+| | **MIDI Channel** | MIDI channel 1–16 (changes the `ch1` in channel names) |
+| | **Mouse Sensitivity** | How far the mouse moves for a full bend / mod (C / V keys) |
+| | **Panic** | Stop all notes |
+| Output | **Send to MIDI Out port** | Same as the MIDI Out button |
+| | **Lowest / Highest note channel** | Only output these notes (e.g. 48 to 84) for a tidier output |
+| | **Refresh channels** | Rebuild the output channels |
+| Sequencer | **Play sequencer** | Same as PLAY / STOP |
+| | **Tempo (BPM)** | Sequencer speed |
+| | **Clear pattern** | Empty the grid |
+
+---
+
+## 9. Troubleshooting
+
+- **Keys don't play** - check the controller says **ON**, and that you're not typing
+  in a text editor window.
+- **Typing node names plays notes** - click **ON** to turn it **OFF** while editing.
+- **Notes get stuck** - press **Esc** or **STOP ALL NOTES**. Check **Sustain** is off.
+- **Can't click the controller on the node** - use right-click → **View...**, or turn
+  on the node's **viewer active** button (bottom-right corner).
 - **My MIDI port isn't listed** - create it first, then restart TouchDesigner.
-- **Other apps don't receive MIDI** - check **Send to MIDI Out port** is on and that
-  `midiout1` has the right device selected. TouchDesigner must stay open.
-- **Error when running the script** - open the Textport (Dialogs → Textport) and
-  copy the red error message when asking for help. Lines starting with `(note)` are
-  harmless warnings, not errors.
-- **TouchDesigner shortcuts fire while playing** - some keys also do
-  things in TouchDesigner's interface. Hover your mouse over an empty part of a
-  viewer or panel, or switch **Active** off when editing your project.
+- **Other apps don't receive MIDI** - check **MIDI Out** is ON and that `midiout1` has
+  the right device. TouchDesigner must stay open.
+- **Error when running the script** - open the Textport (**Dialogs → Textport**) and
+  copy the red error message when asking for help. `(note)` lines are harmless.
+- **Some TouchDesigner shortcuts fire while playing** - a few keys also do things in
+  TouchDesigner's own interface. Move the mouse over the controller's View window
+  while playing, or turn the controller OFF when editing.
 
 ## Customising
 
-Everything lives inside `build_midi_emulator.py`. To change the key layout, edit the
-`WHITE` and `BLACK` lists near the top, then run the script again.
+Everything lives in `build_midi_emulator.py`; edit it and run it again.
+
+- **Key layout:** the `WHITE` and `BLACK` lists near the top.
+- **Sequencer notes:** the `ROWS` list in the sequencer section (exactly 8 numbers, semitones above C;
+  e.g. `[0, 3, 5, 7, 10, 12, 15, 17]` for a minor pentatonic feel).
 
 ## License
 
