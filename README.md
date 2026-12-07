@@ -80,7 +80,7 @@ No need to run the script again.
        [W ]  [E ]        [T ]  [Y ]  [U ]        [O ]  [P ]
    [ A ][ S ][ D ][ F ][ G ][ H ][ J ][ K ][ L ][ ; ]
    ...a reminder of every keyboard shortcut...
- [ PLAY ] [ Tempo [####---] 120 BPM ] [ Sync [#---] 60 ms ] [ Clear ]
+ [ PLAY ] [ Tempo [###--] 120 BPM ] [ Sync [#---] 160 ms ] [ Clear ] [ Reset ]
  [Notes -oct][Notes +oct]  [-] Length 32 [+]  [<] Bar 1 / 2 [>]  [Follow: ON]
   B4  [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ]
   ...                      (12 rows = one octave)
@@ -166,7 +166,9 @@ melody and keep both hands free for the rest of your project.
 - Drag the **Tempo** slider to set the speed (40 – 240 BPM).
 - Drag the **Sync** slider if the sound seems behind the white line (see
   [Troubleshooting](#9-troubleshooting)).
-- **Clear** empties the grid.
+- **Clear** empties the grid. **Reset** brings back the starter pattern and the
+  sequencer's default settings (tempo, length, bar, follow, notes shown), but keeps
+  your **Sync** setting. Both ask "are you sure?" first, because they can't be undone.
 
 A two-bar starter pattern is already filled in, with a bass line one octave down
 (press **Notes -oct** to see it). Press **PLAY** to hear it.
@@ -328,7 +330,8 @@ With `m = op('virtual_midi/kb_callbacks').module` and
 | `m.panic()` | Stop all notes |
 | `s.set_pattern(['x...x...', '', '..x.'], low=60)` | Replace the pattern: row 1 is note `low`, each next row one note higher; `x` = play. Rows can be any length |
 | `s.set_note(4, 64, True)` | Turn one note on (step, note number; `False` = off) |
-| `s.clear()` | Empty the grid |
+| `s.clear()` | Empty the grid (no confirmation when used from a script) |
+| `s.reset()` | Starter pattern + default sequencer settings (Sync kept) |
 | `op('virtual_midi').par.Seqplay = 1` | Start the sequencer (`0` stops it) |
 | `op('virtual_midi').par.Tempo = 90` | Set the tempo |
 | `op('virtual_midi').par.Seqlength = 64` | Set the loop length in steps |

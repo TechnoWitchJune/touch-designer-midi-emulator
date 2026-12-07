@@ -365,6 +365,18 @@ def _move_playhead(pos):
 def clear():
     _save(set())
 
+# Starter pattern: 2-bar melody (a note every 2 steps) with a bass line an
+# octave below - scroll down to see it; "Notes -oct" lights up to say so.
+DEFAULT_MELODY = [60, 67, 64, 67, 69, 67, 64, 67, 62, 69, 65, 69, 71, 67, 62, 67]
+DEFAULT_BASS = {(0, 48), (8, 48), (16, 43), (24, 43)}
+RESET_SETTINGS = ('Seqplay', 'Tempo', 'Seqlength', 'Seqbar', 'Seqfollow', 'Seqlow')
+
+def reset():
+    # Starter pattern + default sequencer settings. Sync offset is kept.
+    for name in RESET_SETTINGS:
+        comp.par[name].val = comp.par[name].default
+    _save({(i * 2, n) for i, n in enumerate(DEFAULT_MELODY)} | DEFAULT_BASS)
+
 def set_pattern(rows, low=60):
     """rows: strings, lowest note first; row i is MIDI note low + i.
     'x' = play, anything else = rest. Strings may be any length."""
@@ -601,6 +613,10 @@ def _paint(w):
                 s.set_note(step, note, comp.fetch('seqpaint', True))
             return
 
+def _confirm(title, message, action):
+    # Pop-up "are you sure?" dialog; True only if the action button is clicked.
+    return ui.messageBox(title, message, buttons=['Cancel', action]) == 1
+
 def onOffToOn(panelValue):
     w = panelValue.owner
     if panelValue.name != 'lselect':
@@ -622,8 +638,14 @@ def onOffToOn(panelValue):
         par.val = not par.eval()
     elif n in NUDGE:
         _nudge(*NUDGE[n])
-    elif n == 'btn_seqclear':
+    elif n == 'btn_seqclear' and _confirm('Clear the step sequencer?',
+                                          'Every note in the pattern will be removed.', 'Clear'):
         op('seq_exec').module.clear()
+    elif n == 'btn_seqreset' and _confirm('Reset the step sequencer?',
+                                          'The starter pattern and default sequencer settings '
+                                          'come back (Sync is kept). Your pattern will be lost.',
+                                          'Reset'):
+        op('seq_exec').module.reset()
     elif n == 'btn_panic':
         KB().panic()
     return
@@ -701,7 +723,7 @@ def build_parameters(comp):
     _add_int(page, 'Velocity', 'Velocity (keys 1-9)', 100, 1, 127)
     _add_toggle(page, 'Sustain', 'Sustain (Q)', False)
     _add_toggle(page, 'Sound', 'Preview sound', True)
-    _add_int(page, 'Audiooffset', 'Sound sync offset (ms)', 60, 0, 500)
+    _add_int(page, 'Audiooffset', 'Sound sync offset (ms)', 160, 0, 500)
     _add_int(page, 'Midichannel', 'MIDI Channel', 1, 1, 16)
     p = _first(page.appendFloat('Mousesens', label='Mouse Sensitivity'))
     p.min, p.normMin, p.normMax = 0.0, 0.0, 5.0
@@ -717,7 +739,7 @@ def build_parameters(comp):
 
     page3 = comp.appendCustomPage('Sequencer')
     _add_toggle(page3, 'Seqplay', 'Play sequencer', False)
-    _add_int(page3, 'Seqlength', 'Length (steps)', 16, 1, SEQ_MAX_STEPS)
+    _add_int(page3, 'Seqlength', 'Length (steps)', 32, 1, SEQ_MAX_STEPS)
     _add_int(page3, 'Seqbar', 'Bar shown', 1, 1, SEQ_MAX_STEPS // 16)
     _add_toggle(page3, 'Seqfollow', 'Follow playback', True)
     _add_int(page3, 'Seqlow', 'Lowest note shown', 60, 0, 127 - 11)
@@ -874,11 +896,12 @@ def build_sequencer_gui(comp):
     _widget(comp, 'btn_seqfollow', 628, y, 120, 34, 'Follow: ON', 13)
     y = 366
     _widget(comp, 'btn_seqplay', 10, y, 100, 36, 'PLAY', 16)
-    _widget(comp, 'sl_tempo', 118, y, 250, 36, 'Tempo', 13)
-    _widget(comp, 'sl_sync', 376, y, 250, 36, 'Sync', 13)
-    _widget(comp, 'btn_seqclear', 634, y, 80, 36, 'Clear', 14)
-    _widget(comp, 'lbl_seqhelp', 722, y, 128, 36,
-            'click or drag squares', 12,
+    _widget(comp, 'sl_tempo', 118, y, 230, 36, 'Tempo', 13)
+    _widget(comp, 'sl_sync', 356, y, 230, 36, 'Sync', 13)
+    _widget(comp, 'btn_seqclear', 594, y, 70, 36, 'Clear', 14)
+    _widget(comp, 'btn_seqreset', 670, y, 70, 36, 'Reset', 14)
+    _widget(comp, 'lbl_seqhelp', 748, y, 102, 36,
+            'click or drag squares', 11,
             rgb=(0.08, 0.08, 0.1))
     cell_w, cell_h, gap, x0, y0 = 45, 22, 4, 66, 10
     for r in range(rows):
@@ -994,15 +1017,7 @@ def build():
     build_network(comp)
     build_gui(comp)
     comp.viewer = True            # show the GUI right on the node
-    # starter pattern: 2-bar melody in view, bass an octave below (scroll
-    # down to see it - the "Notes -oct" button lights up to say it's there)
-    seq = comp.op('seq_exec').module
-    comp.par.Seqlength = 32
-    melody = [60, 67, 64, 67, 69, 67, 64, 67, 62, 69, 65, 69, 71, 67, 62, 67]
-    for i, note in enumerate(melody):
-        seq.set_note(i * 2, note, True)
-    for step, note in ((0, 48), (8, 48), (16, 43), (24, 43)):
-        seq.set_note(step, note, True)
+    comp.op('seq_exec').module.reset()   # starter pattern + default settings
 
     path = project.folder + '/' + TOX_FILE
     comp.save(path)
