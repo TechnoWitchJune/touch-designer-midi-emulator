@@ -27,10 +27,12 @@ What it builds (all inside one Container COMP named `virtual_midi`):
   out1        Out CHOP         - the component's output (wire this anywhere)
   gui_exec    Panel Execute DAT - makes the on-screen piano/buttons clickable
   seq_exec    Execute DAT      - step sequencer clock (8 notes x 16 steps)
+  voice0-7, synth_mix, synth_out - preview synth: sine voices -> speakers
   key_*, btn_*, sl_*  Text COMPs - the on-screen controller itself
 """
 
 COMP_NAME = 'virtual_midi'
+SYNTH_VOICES = 8                  # max notes the preview synth plays at once
 TOX_FILE = 'virtual_midi.tox'
 
 # ---------------------------------------------------------------------------
@@ -280,7 +282,18 @@ def onCook(scriptOp):
     gui = op('gui_exec')
     if gui is not None:
         gui.module.update()       # light up keys, refresh labels
+    _update_synth(notes)
     return
+
+def _update_synth(notes):
+    # Preview synth: one sine voice (voice0..N) per sounding note, lowest first.
+    voices = ops('voice*')
+    playing = sorted(notes.items())[:len(voices)] if comp.par.Sound.eval() else []
+    bend = 2 ** (comp.fetch('bend', 0.0) * 2 / 12.0)    # +/- 2 semitones
+    for i, osc in enumerate(voices):
+        n, vel = playing[i] if i < len(playing) else (69, 0.0)
+        osc.par.frequency = 440.0 * 2 ** ((n - 69) / 12.0) * bend
+        osc.par.amp = 0.15 * vel
 '''
 
 PAR_EXEC = r'''
@@ -323,11 +336,20 @@ def grid():
 def row_note(r):
     return ROWS[r] + 12 * (int(comp.par.Octave.eval()) + 1)
 
-def toggle(r, c):
+def set_cell(r, c, on):
     g = grid()
-    g[r][c] = not g[r][c]
-    comp.store('seqgrid', g)
-    _redraw()
+    if g[r][c] != on:
+        g[r][c] = on
+        comp.store('seqgrid', g)
+        _redraw()
+
+def _move_playhead(pos):
+    # Glide the playhead line to step position `pos` (float); None hides it.
+    ph, a, b = op('playhead'), op('seq_0_0'), op('seq_0_1')
+    if ph and a and b:
+        ph.par.w = 0 if pos is None else 3
+        if pos is not None:
+            ph.par.x = a.par.x.eval() + pos * (b.par.x.eval() - a.par.x.eval())
 
 def clear():
     comp.store('seqgrid', [[False] * STEPS for _ in ROWS])
@@ -358,6 +380,7 @@ def onFrameStart(frame):
     if not comp.par.Seqplay.eval():
         if comp.fetch('seqstep', -1) != -1:
             comp.store('seqstep', -1)
+            _move_playhead(None)
             _redraw()
         return
     now = absTime.seconds
@@ -367,6 +390,7 @@ def onFrameStart(frame):
     comp.store('seqlast', now)
     comp.store('seqphase', phase)
     step = int(phase) % STEPS
+    _move_playhead(phase % STEPS)
     if step == comp.fetch('seqstep', -1):
         return
     comp.store('seqstep', step)
@@ -430,7 +454,8 @@ def update():
     on = lambda p: bool(p.eval())
     toggles = (('btn_active', comp.par.Active, 'ON', 'OFF'),
                ('btn_sustain', comp.par.Sustain, 'Sustain: ON', 'Sustain (Q)'),
-               ('btn_midi', comp.par.Mirrormidi, 'MIDI Out: ON', 'MIDI Out: off'))
+               ('btn_midi', comp.par.Mirrormidi, 'MIDI Out: ON', 'MIDI Out: off'),
+               ('btn_sound', comp.par.Sound, 'Sound: ON', 'Sound: off'))
     for name, par, txt_on, txt_off in toggles:
         w = op(name)
         if w:
@@ -500,6 +525,21 @@ def _slider(w):
     op('mouse_exec').module.send_wheels()
     op('midi_chans').cook(force=True)
 
+FLIP = {'btn_active': 'Active', 'btn_sustain': 'Sustain',
+        'btn_midi': 'Mirrormidi', 'btn_sound': 'Sound', 'btn_seqplay': 'Seqplay'}
+
+def _paint(w):
+    # While dragging, the clicked square keeps reporting u/v (beyond 0..1),
+    # so convert to panel pixels and set whichever square is under the mouse.
+    px = w.par.x.eval() + w.panel.u * w.par.w.eval()
+    py = w.par.y.eval() + w.panel.v * w.par.h.eval()
+    for cell in comp.findChildren(name='seq_*', depth=1):
+        x, y = cell.par.x.eval(), cell.par.y.eval()
+        if x <= px < x + cell.par.w.eval() and y <= py < y + cell.par.h.eval():
+            _, r, c = cell.name.split('_')
+            op('seq_exec').module.set_cell(int(r), int(c), comp.fetch('seqpaint', True))
+            return
+
 def onOffToOn(panelValue):
     w = panelValue.owner
     if panelValue.name != 'lselect':
@@ -511,18 +551,15 @@ def onOffToOn(panelValue):
     elif n.startswith('sl_'):
         _slider(w)
     elif n.startswith('seq_'):
+        # paint mode = opposite of the clicked square; dragging applies it
         _, r, c = n.split('_')
-        op('seq_exec').module.toggle(int(r), int(c))
-    elif n == 'btn_seqplay':
-        comp.par.Seqplay = not comp.par.Seqplay.eval()
+        comp.store('seqpaint', not op('seq_exec').module.grid()[int(r)][int(c)])
+        _paint(w)
+    elif n in FLIP:
+        par = comp.par[FLIP[n]]
+        par.val = not par.eval()
     elif n == 'btn_seqclear':
         op('seq_exec').module.clear()
-    elif n == 'btn_active':
-        comp.par.Active = not comp.par.Active.eval()
-    elif n == 'btn_sustain':
-        comp.par.Sustain = not comp.par.Sustain.eval()
-    elif n == 'btn_midi':
-        comp.par.Mirrormidi = not comp.par.Mirrormidi.eval()
     elif n == 'btn_octdown':
         comp.par.Octave = max(-1, int(comp.par.Octave.eval()) - 1)
     elif n == 'btn_octup':
@@ -547,6 +584,8 @@ def onValueChange(panelValue, prev):
     w = panelValue.owner
     if panelValue.name == 'u' and w.name.startswith('sl_') and w.panel.lselect:
         _slider(w)
+    elif panelValue.name in ('u', 'v') and w.name.startswith('seq_') and w.panel.lselect:
+        _paint(w)
     return
 
 def onWhileOn(panelValue):
@@ -601,6 +640,7 @@ def build_parameters(comp):
     _add_int(page, 'Octave', 'Octave (Z / X)', 4, -1, 8)
     _add_int(page, 'Velocity', 'Velocity (keys 1-9)', 100, 1, 127)
     _add_toggle(page, 'Sustain', 'Sustain (Q)', False)
+    _add_toggle(page, 'Sound', 'Preview sound', True)
     _add_int(page, 'Midichannel', 'MIDI Channel', 1, 1, 16)
     p = _first(page.appendFloat('Mousesens', label='Mouse Sensitivity'))
     p.min, p.normMin, p.normMax = 0.0, 0.0, 5.0
@@ -671,6 +711,19 @@ def build_network(comp):
     out_ev = comp.create(outCHOP, 'out_events')
     out_ev.nodeX, out_ev.nodeY = 600, -200
     out_ev.inputConnectors[0].connect(event)
+
+    # --- preview synth: voices -> mix -> speakers --------------------------
+    mix = comp.create(mathCHOP, 'synth_mix')
+    mix.nodeX, mix.nodeY = 400, -600
+    _setpar(mix, 'chopop', 'add')
+    for i in range(SYNTH_VOICES):
+        v = comp.create(audiooscillatorCHOP, 'voice%d' % i)
+        v.nodeX, v.nodeY = 200, -400 - i * 60
+        _setpar(v, 'amp', 0.0)
+        v.outputConnectors[0].connect(mix)
+    speakers = comp.create(audiodeviceoutCHOP, 'synth_out')
+    speakers.nodeX, speakers.nodeY = 600, -600
+    speakers.inputConnectors[0].connect(mix)
 
     pexec = comp.create(parameterexecuteDAT, 'par_exec')
     pexec.text = PAR_EXEC.strip() + '\n'
@@ -747,7 +800,7 @@ def build_sequencer_gui(comp):
     _widget(comp, 'sl_tempo', 118, y, 300, 36, 'Tempo', 13)
     _widget(comp, 'btn_seqclear', 426, y, 90, 36, 'Clear', 14)
     _widget(comp, 'lbl_seqhelp', 524, y, 326, 36,
-            'STEP SEQUENCER - click squares to add notes', 12,
+            'STEP SEQUENCER - click or drag across squares', 12,
             rgb=(0.08, 0.08, 0.1))
     cell_w, cell_h, gap, x0, y0 = 45, 22, 4, 66, 10
     for r in range(rows):
@@ -757,6 +810,9 @@ def build_sequencer_gui(comp):
         for c in range(steps):
             _widget(comp, 'seq_%d_%d' % (r, c), x0 + c * (cell_w + gap), cy,
                     cell_w, cell_h, '', 8)
+    # created last so it draws on top; width 0 = hidden until PLAY
+    _widget(comp, 'playhead', x0, y0, 0, rows * (cell_h + 4) - 4, '', 8,
+            rgb=(1.0, 1.0, 1.0))
 
 
 def build_gui(comp):
@@ -774,9 +830,10 @@ def build_gui(comp):
     W('lbl_octave', 165, y, 110, 45, 'Octave 4', 16,
             rgb=(0.08, 0.08, 0.1))
     W('btn_octup', 280, y, 50, 45, '>', 20)
-    W('btn_sustain', 340, y, 130, 45, 'Sustain (Q)', 15)
-    W('btn_midi', 480, y, 150, 45, 'MIDI Out: off', 15)
-    W('btn_panic', 640, y, 210, 45, 'STOP ALL NOTES (Esc)', 15,
+    W('btn_sustain', 340, y, 115, 45, 'Sustain (Q)', 15)
+    W('btn_midi', 463, y, 130, 45, 'MIDI Out: off', 15)
+    W('btn_sound', 601, y, 105, 45, 'Sound: ON', 15)
+    W('btn_panic', 714, y, 136, 45, 'STOP ALL (Esc)', 15,
             rgb=(0.55, 0.15, 0.15))
 
     # second row: drag sliders
@@ -813,7 +870,7 @@ def build_gui(comp):
     gexec.text = GUI_EXEC.strip() + '\n'
     gexec.nodeX, gexec.nodeY = 600, 400
     _setpar(gexec, 'panels', ' '.join(p.name for p in panels))
-    _setpar(gexec, 'panelvalue', 'lselect u')
+    _setpar(gexec, 'panelvalue', 'lselect u v')
     for flag, val in (('offtoon', True), ('ontooff', True),
                       ('valuechange', True), ('whileon', False),
                       ('whileoff', False)):

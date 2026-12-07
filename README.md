@@ -3,7 +3,7 @@
 Play and sequence TouchDesigner like a MIDI keyboard using only your **computer
 keyboard and mouse**. No MIDI hardware needed.
 
-- An on-screen **piano** you can click, or play with your computer keyboard
+- An on-screen **piano** you can click, or play with your computer keyboard - and hear
 - **Velocity, mod wheel and pitch bend** sliders
 - A **step sequencer**: click squares on a grid to build a looping pattern
 - Sustain, octave shift, and a "stop all notes" button
@@ -75,7 +75,7 @@ No need to run the script again.
 ## 3. A tour of the controller
 
 ```
- [ ON ] [<] Octave 4 [>] [Sustain (Q)] [MIDI Out: off] [STOP ALL NOTES (Esc)]
+ [ ON ] [<] Octave 4 [>] [Sustain (Q)] [MIDI Out: off] [Sound: ON] [STOP ALL (Esc)]
  [ Velocity [#####-----] 100 ] [ Mod [----] 0% ] [ Bend [---##---] +0.00 ]
        [W ]  [E ]        [T ]  [Y ]  [U ]        [O ]  [P ]
    [ A ][ S ][ D ][ F ][ G ][ H ][ J ][ K ][ L ][ ; ]
@@ -102,6 +102,8 @@ No need to run the script again.
 - **< / >** - octave down / up.
 - **Sustain** - notes keep ringing until you turn it off.
 - **MIDI Out** - also send real MIDI (see section 6).
+- **Sound** - a simple preview tone so you can hear what you play and sequence
+  through your computer's speakers. Turn it off when your project makes its own sound.
 - **STOP ALL NOTES** - emergency stop for stuck notes.
 - **Sliders** - click and drag across them. Pitch bend springs back to the centre
   when you let go, like a real wheel. The mod wheel stays where you leave it.
@@ -145,7 +147,10 @@ melody and keep both hands free for the rest of your project.
 - Each **column** is one step. There are 16 steps = one bar of 16th notes. The
   slightly lighter groups of four columns mark the beats.
 - **Click a square** to turn it on (orange). Click again to turn it off.
-- **PLAY / STOP** starts and stops the loop. A lighter column shows where it is.
+- **Click and drag** to paint several squares at once. Starting on an empty square
+  turns on everything you drag over; starting on an orange square turns them off.
+- **PLAY / STOP** starts and stops the loop. A white line sweeps across the grid to
+  show where playback is, and the squares being played flash yellow.
 - Drag the **Tempo** slider to set the speed (40 – 240 BPM).
 - **Clear** empties the grid.
 
@@ -307,6 +312,7 @@ With `m = op('virtual_midi/kb_callbacks').module` and
 | `m.note_on('lead', 60)` / `m.note_off('lead')` | Hold a note until released (`'lead'` is any label) |
 | `m.panic()` | Stop all notes |
 | `s.set_pattern(['x...x...x...x...', '', '..x...x.'])` | Fill the sequencer grid (lowest row first, `x` = note) |
+| `s.set_cell(0, 4, True)` | Turn one square on (row, step; `False` = off) |
 | `s.clear()` | Empty the grid |
 | `op('virtual_midi').par.Seqplay = 1` | Start the sequencer (`0` stops it) |
 | `op('virtual_midi').par.Tempo = 90` | Set the tempo |
@@ -324,6 +330,7 @@ also on the controller itself.
 | | **Octave**, **Velocity**, **Sustain** | Same as the on-screen controls |
 | | **MIDI Channel** | MIDI channel 1–16 (changes the `ch1` in channel names) |
 | | **Mouse Sensitivity** | How far the mouse moves for a full bend / mod (C / V keys) |
+| | **Preview sound** | Same as the Sound button |
 | | **Panic** | Stop all notes |
 | Output | **Send to MIDI Out port** | Same as the MIDI Out button |
 | | **Lowest / Highest note channel** | Only output these notes (e.g. 48 to 84) for a tidier output |
@@ -339,6 +346,8 @@ also on the controller itself.
 - **Keys don't play** - check the controller says **ON**, and that you're not typing
   in a text editor window.
 - **Typing node names plays notes** - click **ON** to turn it **OFF** while editing.
+- **No sound** - check **Sound** is ON and your computer's volume is up. The preview
+  plays through your default audio output.
 - **Notes get stuck** - press **Esc** or **STOP ALL NOTES**. Check **Sustain** is off.
 - **Can't click the controller on the node** - use right-click → **View...**, or turn
   on the node's **viewer active** button (bottom-right corner).
