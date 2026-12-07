@@ -50,13 +50,14 @@ You only do this once. Afterwards you just reuse the `.tox` file it creates.
 2. **Save the project** once (**File → Save**). The `.tox` file is saved next to it.
 3. Drag `build_midi_emulator.py` from your Desktop/Finder/Explorer straight onto the
    network area. TouchDesigner turns it into a **Text** node holding the script.
+   I had to do this to get it to work.
    - If dragging doesn't work: press **Tab**, choose the **DAT** tab, pick **Text**.
      Open the script in Notepad/TextEdit, copy everything, then right-click the new
      Text node → **Edit Contents**, paste, and close the editor.
 4. Right-click the Text node → **Run Script**.
 
 A new blue node called **`virtual_midi`** appears, showing a small piano and a grid.
-A file named **`virtual_midi.tox`** is saved next to your project.
+A file named **`virtual_midi.tox`** is saved next to your project in your file directory.
 
 To check for messages, open the **Textport** (menu **Dialogs → Textport and DATs**).
 It should say `Built ... and saved ...`. Lines starting with `(note)` are harmless.
