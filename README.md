@@ -85,6 +85,8 @@ No need to run the script again.
   B4  [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ]
   ...                      (12 rows = one octave)
   C4  [#][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ]
+  Mod  [0][.][.][.] [.][.][.][.] [.][.][.][.] [.][.][.][.]
+  Bend [.][.][.][.] [.][.][.][.] [.][.][.][.] [.][.][.][.]
 ```
 
 ### Opening it
@@ -108,6 +110,8 @@ No need to run the script again.
 - **STOP ALL NOTES** - emergency stop for stuck notes.
 - **Sliders** - click and drag across them. Pitch bend springs back to the centre
   when you let go, like a real wheel. The mod wheel stays where you leave it.
+  With **Sound** on you hear both: Bend slides the pitch, Mod adds vibrato (a pitch
+  wobble that gets deeper as you raise it).
 
 ### Keyboard shortcuts
 
@@ -176,6 +180,28 @@ A two-bar starter pattern is already filled in, with a bass line one octave down
 Sequenced notes behave exactly like played ones: they light up the piano, appear on
 the output, and go out over MIDI if that is on. You can play along on the keyboard
 while the pattern runs. Velocity comes from the **Velocity** slider.
+
+### Automation lanes (Mod and Bend)
+
+The two rows under the note grid record **Mod** and **Bend** movements into the
+pattern, so the loop can swell, wobble or slide by itself.
+
+- **Click** a lane square to set a value there. Higher in the square = more (for
+  Bend, the middle is no bend). **Drag** across squares to draw a curve.
+- **Type an exact value:** click a square, press **Enter**, type a number, press
+  **Enter** to save. Mod takes **0 to 100**, Bend takes **-100 to +100** (press **-**
+  for minus). **Esc** cancels, **← / →** save and move to the next step, and saving
+  an empty value removes the point. While you type, keys don't play notes.
+- **Ctrl + click / drag** erases points (it also erases notes on the note grid).
+- Between points the value moves in a **straight line**, and wraps around from the
+  end of the loop to the start. A lane with no points does nothing.
+- **Your hand wins:** moving the Mod or Bend slider (or holding V / C) overrides the
+  lane while you hold it; let go and the lane takes over again.
+- Click a lane's name (**Mod** / **Bend**) to clear just that lane. **Clear** and
+  **Reset** include the lanes; the starter pattern has a slow Mod swell.
+
+Lane values go to the same places as the sliders: the `ch1c1` / `ch1bend` channels,
+MIDI Out, and the preview sound.
 
 ### Keeping your work
 
@@ -332,6 +358,8 @@ With `m = op('virtual_midi/kb_callbacks').module` and
 | `s.set_note(4, 64, True)` | Turn one note on (step, note number; `False` = off) |
 | `s.clear()` | Empty the grid (no confirmation when used from a script) |
 | `s.reset()` | Starter pattern + default sequencer settings (Sync kept) |
+| `s.set_auto('mod', 4, 0.7)` | Lane point: Mod 0 to 1 / Bend -1 to 1 at step 4 (`None` removes it) |
+| `s.clear_lane('bend')` | Empty one lane |
 | `op('virtual_midi').par.Seqplay = 1` | Start the sequencer (`0` stops it) |
 | `op('virtual_midi').par.Tempo = 90` | Set the tempo |
 | `op('virtual_midi').par.Seqlength = 64` | Set the loop length in steps |

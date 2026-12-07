@@ -33,6 +33,11 @@ What it builds (all inside one Container COMP named `virtual_midi`):
 
 COMP_NAME = 'virtual_midi'
 SEQ_MAX_STEPS = 1024              # longest sequencer pattern (64 bars)
+# Voice pitch = base note x bend (+/-2 semitones) x vibrato (5.5 Hz, depth up
+# to +/-0.5 semitone with Mod). Re-evaluated by TouchDesigner every frame.
+VOICE_FREQ_EXPR = ("parent().fetch('vfreq%d', 440.0) * 2 ** ((2 * parent().fetch('bend', 0.0)"
+                   " + 0.5 * parent().fetch('mod', 0.0) * math.sin(absTime.seconds * 34.5575))"
+                   " / 12.0)")
 SYNTH_VOICES = 8                  # max notes the preview synth plays at once
 TOX_FILE = 'virtual_midi.tox'
 
@@ -148,9 +153,13 @@ def panic():
 
 def onKey(dat, key, character, alt, lAlt, rAlt, ctrl, lCtrl, rCtrl,
           shift, lShift, rShift, state, time):
+    k = (key or '').lower()
+    gui = op('gui_exec').module
+    if state and gui.wants_key(k):          # typing a lane value: keys go there
+        gui.type_key(k, character or '')
+        return
     if not comp.par.Active.eval():
         return
-    k = (key or '').lower()
 
     if state:
         if k == 'z':
@@ -282,7 +291,10 @@ def onCook(scriptOp):
     scriptOp.appendChan('velocity')[0] = float(comp.par.Velocity.eval()) / 127.0
     gui = op('gui_exec')
     if gui is not None:
-        gui.module.update()       # light up keys, refresh labels
+        if comp.fetch('wheelsonly', False):
+            gui.module.update_wheels()   # automation: just the sliders
+        else:
+            gui.module.update()          # light up keys, refresh labels
     _update_synth(notes)
     return
 
@@ -290,10 +302,11 @@ def _update_synth(notes):
     # Preview synth: one sine voice (voice0..N) per sounding note, lowest first.
     voices = ops('voice*')
     playing = sorted(notes.items())[:len(voices)] if comp.par.Sound.eval() else []
-    bend = 2 ** (comp.fetch('bend', 0.0) * 2 / 12.0)    # +/- 2 semitones
+    # Each voice's frequency is an expression (see VOICE_FREQ_EXPR) adding
+    # bend and vibrato every frame; here we only set its base pitch.
     for i, osc in enumerate(voices):
         n, vel = playing[i] if i < len(playing) else (69, 0.0)
-        osc.par.frequency = 440.0 * 2 ** ((n - 69) / 12.0) * bend
+        comp.store('vfreq%d' % i, 440.0 * 2 ** ((n - 69) / 12.0))
         osc.par.amp = 0.15 * vel
 '''
 
@@ -362,19 +375,79 @@ def _move_playhead(pos):
         if visible:
             ph.par.x = a.par.x.eval() + col * (b.par.x.eval() - a.par.x.eval())
 
+# ---- Automation lanes: {lane: {step: value}}, straight lines between points
+LANES = {'mod': (0.0, 1.0), 'bend': (-1.0, 1.0)}      # value range per lane
+NO_LANES = {'mod': {}, 'bend': {}}
+
+def lanes():
+    return comp.fetch('seqlanes', NO_LANES)
+
+def _save_lanes(all_lanes):
+    comp.store('seqlanes', all_lanes)
+    _redraw()
+
+def set_auto(lane, step, value):
+    """Set an automation point (in the lane's range), or remove it with None."""
+    pts = dict(lanes()[lane])
+    if value is None:
+        if pts.pop(step, None) is None:
+            return
+    else:
+        lo, hi = LANES[lane]
+        pts[step] = max(lo, min(hi, float(value)))
+    _save_lanes(dict(lanes(), **{lane: pts}))
+
+def clear_lane(lane):
+    _save_lanes(dict(lanes(), **{lane: {}}))
+
+def lane_value(lane, pos):
+    """Value at step position `pos`, wrapping round the loop; None if empty."""
+    loop = length()
+    pts = sorted((s, v) for s, v in lanes()[lane].items() if s < loop)
+    if not pts:
+        return None
+    if pos < pts[0][0]:
+        pos += loop
+    ring = pts + [(pts[0][0] + loop, pts[0][1])]
+    for (s0, v0), (s1, v1) in zip(ring, ring[1:]):
+        if s0 <= pos < s1:
+            return v0 + (v1 - v0) * (pos - s0) / (s1 - s0)
+    return pts[-1][1]
+
+def apply_wheels(values):
+    # Store bend/mod values, send MIDI, and refresh outputs + sliders only.
+    changed = {k: v for k, v in values.items() if abs(v - comp.fetch(k, 0.0)) > 1e-4}
+    if not changed:
+        return
+    for k, v in changed.items():
+        comp.store(k, v)
+    op('mouse_exec').module.send_wheels()
+    comp.store('wheelsonly', True)         # light redraw (see midi_chans)
+    op('midi_chans').cook(force=True)
+    comp.store('wheelsonly', False)
+
+def _play_lanes(pos):
+    # A lane is ignored while your hand holds that control (slider or C / V).
+    held = lambda k: comp.fetch(k + 'hold', False) or comp.fetch(k + 'drag', False)
+    values = {k: lane_value(k, pos) for k in LANES if not held(k)}
+    apply_wheels({k: v for k, v in values.items() if v is not None})
+
 def clear():
+    comp.store('seqlanes', NO_LANES)
     _save(set())
 
 # Starter pattern: 2-bar melody (a note every 2 steps) with a bass line an
 # octave below - scroll down to see it; "Notes -oct" lights up to say so.
 DEFAULT_MELODY = [60, 67, 64, 67, 69, 67, 64, 67, 62, 69, 65, 69, 71, 67, 62, 67]
 DEFAULT_BASS = {(0, 48), (8, 48), (16, 43), (24, 43)}
+DEFAULT_LANES = {'mod': {0: 0.0, 28: 1.0}, 'bend': {}}   # slow vibrato swell
 RESET_SETTINGS = ('Seqplay', 'Tempo', 'Seqlength', 'Seqbar', 'Seqfollow', 'Seqlow')
 
 def reset():
     # Starter pattern + default sequencer settings. Sync offset is kept.
     for name in RESET_SETTINGS:
         comp.par[name].val = comp.par[name].default
+    comp.store('seqlanes', DEFAULT_LANES)
     _save({(i * 2, n) for i, n in enumerate(DEFAULT_MELODY)} | DEFAULT_BASS)
 
 def set_pattern(rows, low=60):
@@ -401,6 +474,8 @@ def onFrameStart(frame):
             comp.store('seqstep', -1)
             comp.store('seqview', -1)
             _move_playhead(None)
+            if lanes()['bend']:
+                apply_wheels({'bend': 0.0})   # don't leave pitch bent when stopped
             _redraw()
         return
     now = absTime.seconds
@@ -422,6 +497,7 @@ def onFrameStart(frame):
     if view_step != comp.fetch('seqview', -1):
         comp.store('seqview', view_step)
         _redraw()
+    _play_lanes(phase % loop)
     step = int(phase) % loop
     if step == comp.fetch('seqstep', -1):
         return
@@ -494,6 +570,11 @@ def update():
             _col(w, BTN_ON if on(par) else BTN)
     if op('lbl_octave'):
         _set(op('lbl_octave'), 'text', 'Octave %d' % octave)
+    update_wheels()
+    _update_sequencer(octave)
+
+def update_wheels():
+    # The three sliders only - cheap enough to run every frame (automation).
     vel = int(comp.par.Velocity.eval())
     mod = comp.fetch('mod', 0.0)
     bend = comp.fetch('bend', 0.0)
@@ -503,13 +584,44 @@ def update():
         _set(op('sl_mod'), 'text', _bar('Mod', mod, '%d%%' % round(mod * 100)))
     if op('sl_bend'):
         _set(op('sl_bend'), 'text',
-             _bar('Bend', (bend + 1) / 2, '%+.2f' % bend))
-    _update_sequencer(octave)
+             _bar('Bend', (bend + 1) / 2, '%+d' % round(bend * 100)))
 
 SEQ_OFF, SEQ_OFF_BEAT = (0.17, 0.17, 0.2), (0.24, 0.24, 0.28)
 SEQ_ON, SEQ_HEAD, SEQ_HIT = (0.95, 0.6, 0.15), (0.35, 0.4, 0.5), (1.0, 0.9, 0.4)
 SEQ_PAST, LBL_C, LBL = (0.1, 0.1, 0.11), (0.2, 0.3, 0.45), (0.08, 0.08, 0.1)
 BLACK_NOTES = {1, 3, 6, 8, 10}         # rows drawn darker, like a piano roll
+
+LANE_COLORS = {'mod': (0.3, 0.75, 0.9), 'bend': (0.75, 0.45, 0.95)}
+
+def lane_text(lane, v):
+    # Mod shows 0..100, Bend -100..+100 - the same numbers you type.
+    return ('%+d' if lane == 'bend' else '%d') % round(v * 100)
+
+def _update_lanes(s, loop, head):
+    # Brightness + number per point; '.' = no point; [x] = selected square.
+    sel, typing = comp.fetch('lanesel', None), comp.fetch('lanetyping', None)
+    for lane, full in LANE_COLORS.items():
+        pts = s.lanes()[lane]
+        for c in range(s.COLS):
+            w = op('lane_%s_%d' % (lane, c))
+            if w is None:
+                continue
+            step = s.cell(0, c)[0]
+            v = pts.get(step)
+            if step >= loop:
+                rgb, txt = SEQ_PAST, ''
+            elif v is None:
+                rgb, txt = (SEQ_HEAD if step == head else SEQ_OFF), '.'
+            else:
+                k = 0.25 + 0.75 * (abs(v) if lane == 'bend' else v)
+                rgb, txt = tuple(a * k for a in full), lane_text(lane, v)
+            if sel == (lane, step):
+                txt = typing + '_' if typing is not None else '[%s]' % txt
+            _set(w, 'text', txt)
+            _col(w, rgb)
+    if op('lbl_seqhelp'):
+        _set(op('lbl_seqhelp'), 'text', 'typing: Enter saves, Esc cancels'
+             if typing is not None else 'click or drag squares')
 
 def _update_sequencer(octave):
     seq = op('seq_exec')
@@ -541,6 +653,7 @@ def _update_sequencer(octave):
                 if note % 12 in BLACK_NOTES:
                     rgb = tuple(v * 0.75 for v in rgb)
             _col(w, rgb)
+    _update_lanes(s, loop, head)
     # light the scroll buttons when notes are hidden above / below the window
     for name, hidden in (('btn_sequp', any(n >= low + s.ROWS for _, n in pattern)),
                          ('btn_seqdown', any(n < low for _, n in pattern))):
@@ -575,12 +688,9 @@ def _slider(w):
     if w.name == 'sl_sync':
         comp.par.Audiooffset = round(u * comp.par.Audiooffset.max)
         return
-    if w.name == 'sl_mod':
-        comp.store('mod', u)
-    elif w.name == 'sl_bend':
-        comp.store('bend', u * 2 - 1)
-    op('mouse_exec').module.send_wheels()
-    op('midi_chans').cook(force=True)
+    lane = w.name[3:]                      # 'mod' or 'bend'
+    comp.store(lane + 'drag', True)        # your hand overrides the lane
+    op('seq_exec').module.apply_wheels({lane: u if lane == 'mod' else u * 2 - 1})
 
 FLIP = {'btn_active': 'Active', 'btn_sustain': 'Sustain', 'btn_midi': 'Mirrormidi',
         'btn_sound': 'Sound', 'btn_seqplay': 'Seqplay', 'btn_seqfollow': 'Seqfollow'}
@@ -598,20 +708,71 @@ def _nudge(name, delta):
         comp.par.Seqfollow = False          # paging by hand stops auto-follow
     comp.par.Seqbar = min(int(comp.par.Seqbar.eval()), op('seq_exec').module.bars())
 
+def _ctrl(w):
+    # Ctrl held? Panel modifier state, else what the keyboard listener saw.
+    return bool(getattr(w.panel, 'ctrl', 0)) or comp.fetch('fine', False)
+
 def _paint(w):
     # While dragging, the clicked square keeps reporting u/v (beyond 0..1),
     # so convert to panel pixels and set whichever square is under the mouse.
+    # Only squares of the same kind (note grid, or the same lane) are painted.
     px = w.par.x.eval() + w.panel.u * w.par.w.eval()
     py = w.par.y.eval() + w.panel.v * w.par.h.eval()
     s = op('seq_exec').module
-    for cell in comp.findChildren(name='seq_*', depth=1):
-        x, y = cell.par.x.eval(), cell.par.y.eval()
-        if x <= px < x + cell.par.w.eval() and y <= py < y + cell.par.h.eval():
-            _, r, c = cell.name.split('_')
-            step, note = s.cell(int(r), int(c))
-            if step < s.length():               # dimmed squares ignore clicks
-                s.set_note(step, note, comp.fetch('seqpaint', True))
+    prefix = 'seq_' if w.name.startswith('seq_') else w.name.rsplit('_', 1)[0] + '_'
+    for cell in comp.findChildren(name=prefix + '*', depth=1):
+        x, y, h = cell.par.x.eval(), cell.par.y.eval(), cell.par.h.eval()
+        if not (x <= px < x + cell.par.w.eval() and y <= py < y + h):
+            continue
+        kind, row, c = cell.name.split('_')
+        step = s.cell(0, int(c))[0]
+        if step >= s.length():                  # dimmed squares ignore clicks
             return
+        erase = comp.fetch('painterase', False)
+        if kind == 'seq':
+            s.set_note(step, s.cell(int(row), 0)[1], comp.fetch('seqpaint', True))
+        elif erase:
+            s.set_auto(row, step, None)
+        else:                                   # mouse height sets the value
+            lo, hi = s.LANES[row]
+            s.set_auto(row, step, lo + (hi - lo) * max(0.0, min(1.0, (py - y) / h)))
+            comp.store('lanesel', (row, step))  # Enter types an exact value
+        return
+
+# ---- Typed entry: click a lane square, press Enter, type, Enter to save ----
+ENTER, ESC, BACK = ('enter', 'return', 'numpadenter'), ('esc', 'escape'), ('backspace',)
+ARROWS = {'left': -1, 'leftarrow': -1, 'right': 1, 'rightarrow': 1}
+
+def wants_key(k):
+    # True while typing, or when Enter is pressed with a lane square selected.
+    return (comp.fetch('lanetyping', None) is not None
+            or (k in ENTER and comp.fetch('lanesel', None) is not None))
+
+def type_key(k, ch):
+    lane, step = comp.fetch('lanesel')
+    text, s = comp.fetch('lanetyping', None), op('seq_exec').module
+    if text is None:                                # Enter starts typing
+        text = ''
+    elif k in ESC:
+        text = None
+    elif k in ENTER or k in ARROWS:
+        if text.strip('-') or k in ENTER:           # empty Enter removes the point
+            s.set_auto(lane, step, int(text) / 100.0 if text.strip('-') else None)
+        text = None
+        if k in ARROWS:                             # save and move on, still typing
+            step = (step + ARROWS[k]) % s.length()
+            comp.store('lanesel', (lane, step))
+            comp.par.Seqfollow = False
+            comp.par.Seqbar = step // s.COLS + 1
+            text = ''
+    elif k in BACK:
+        text = text[:-1]
+    elif ch == '-' and lane == 'bend':
+        text = text[1:] if text.startswith('-') else '-' + text
+    elif ch.isdigit() and len(text.strip('-')) < 3:
+        text += ch
+    comp.store('lanetyping', text)
+    update()
 
 def _confirm(title, message, action):
     # Pop-up "are you sure?" dialog; True only if the action button is clicked.
@@ -622,17 +783,30 @@ def onOffToOn(panelValue):
     if panelValue.name != 'lselect':
         return
     n = w.name
+    if not n.startswith('lane_') and comp.fetch('lanesel', None) is not None:
+        comp.store('lanesel', None)            # clicking elsewhere deselects
+        comp.store('lanetyping', None)
+        update()
     if n.startswith('key_'):
         note = int(w.fetch('semitone', 0)) + 12 * (int(comp.par.Octave.eval()) + 1)
         KB().note_on('mouse_' + n, note)
     elif n.startswith('sl_'):
         _slider(w)
-    elif n.startswith('seq_'):
-        # paint mode = opposite of the clicked square; dragging applies it
+    elif n.startswith(('seq_', 'lane_')):
+        # Ctrl = erase. Otherwise notes flip to the opposite of the clicked
+        # square and lanes take the mouse height; dragging carries it on.
         s = op('seq_exec').module
         _, r, c = n.split('_')
-        comp.store('seqpaint', s.cell(int(r), int(c)) not in s.notes())
+        comp.store('painterase', _ctrl(w))
+        comp.store('lanesel', None)            # a new click ends any typing
+        comp.store('lanetyping', None)
+        comp.store('seqpaint', not _ctrl(w) and n.startswith('seq_')
+                   and s.cell(int(r), int(c)) not in s.notes())
         _paint(w)
+    elif n.startswith('btn_lane') and _confirm('Clear the %s lane?' % n[8:].title(),
+                                              'Every automation point in it will be removed.',
+                                              'Clear'):
+        op('seq_exec').module.clear_lane(n[8:])
     elif n in FLIP:
         par = comp.par[FLIP[n]]
         par.val = not par.eval()
@@ -656,17 +830,17 @@ def onOnToOff(panelValue):
         return
     if w.name.startswith('key_'):
         KB().note_off('mouse_' + w.name)
-    elif w.name == 'sl_bend':
-        comp.store('bend', 0.0)            # spring back like a real wheel
-        op('mouse_exec').module.send_wheels()
-        op('midi_chans').cook(force=True)
+    elif w.name in ('sl_mod', 'sl_bend'):
+        comp.store(w.name[3:] + 'drag', False)   # the lane takes over again
+        if w.name == 'sl_bend':                  # spring back like a real wheel
+            op('seq_exec').module.apply_wheels({'bend': 0.0})
     return
 
 def onValueChange(panelValue, prev):
     w = panelValue.owner
     if panelValue.name == 'u' and w.name.startswith('sl_') and w.panel.lselect:
         _slider(w)
-    elif panelValue.name in ('u', 'v') and w.name.startswith('seq_') and w.panel.lselect:
+    elif panelValue.name in ('u', 'v') and w.name.startswith(('seq_', 'lane_')) and w.panel.lselect:
         _paint(w)
     return
 
@@ -807,6 +981,7 @@ def build_network(comp):
         v = comp.create(audiooscillatorCHOP, 'voice%d' % i)
         v.nodeX, v.nodeY = 200, -400 - i * 60
         _setpar(v, 'amp', 0.0)
+        v.par.frequency.expr = VOICE_FREQ_EXPR % i
         v.outputConnectors[0].connect(mix)
     speakers = comp.create(audiodeviceoutCHOP, 'synth_out')
     speakers.nodeX, speakers.nodeY = 600, -600
@@ -829,7 +1004,8 @@ def build_network(comp):
 # On-screen GUI
 # ---------------------------------------------------------------------------
 
-SEQ_H = 410                       # height of the sequencer area (bottom)
+LANES_H = 70                      # two automation lane rows + gaps
+SEQ_H = 410 + LANES_H             # height of the sequencer area (bottom)
 GUI_W, GUI_H = 860, 340 + SEQ_H
 KEY_W, KEY_GAP = 80, 4
 # (computer key, semitone above the octave's C, is_white)
@@ -882,7 +1058,7 @@ def _widget(comp, name, x, y, w, h, text='', size=14, rgb=(0.24, 0.24, 0.27),
 def build_sequencer_gui(comp):
     """Bottom area: 12 x 16 window onto the pattern, two control rows above."""
     rows, steps = 12, 16                 # must match ROWS, COLS in SEQ_EXEC
-    y = 326
+    y = 326 + LANES_H
     _widget(comp, 'btn_seqdown', 10, y, 90, 34, 'Notes -oct', 13)
     _widget(comp, 'btn_sequp', 106, y, 90, 34, 'Notes +oct', 13)
     _widget(comp, 'btn_seqshorter', 210, y, 36, 34, '-', 18)
@@ -894,7 +1070,7 @@ def build_sequencer_gui(comp):
             rgb=(0.08, 0.08, 0.1))
     _widget(comp, 'btn_seqnext', 578, y, 36, 34, '>', 18)
     _widget(comp, 'btn_seqfollow', 628, y, 120, 34, 'Follow: ON', 13)
-    y = 366
+    y = 366 + LANES_H
     _widget(comp, 'btn_seqplay', 10, y, 100, 36, 'PLAY', 16)
     _widget(comp, 'sl_tempo', 118, y, 230, 36, 'Tempo', 13)
     _widget(comp, 'sl_sync', 356, y, 230, 36, 'Sync', 13)
@@ -903,7 +1079,14 @@ def build_sequencer_gui(comp):
     _widget(comp, 'lbl_seqhelp', 748, y, 102, 36,
             'click or drag squares', 11,
             rgb=(0.08, 0.08, 0.1))
-    cell_w, cell_h, gap, x0, y0 = 45, 22, 4, 66, 10
+    cell_w, cell_h, gap, x0, y0 = 45, 22, 4, 66, 10 + LANES_H
+    # automation lanes under the note grid: Mod on top, Bend at the bottom
+    for i, lane in enumerate(('bend', 'mod')):
+        ly = 10 + i * 34
+        _widget(comp, 'btn_lane' + lane, 10, ly, 50, 30, lane.title(), 12)
+        for c in range(steps):
+            _widget(comp, 'lane_%s_%d' % (lane, c), x0 + c * (cell_w + gap), ly,
+                    cell_w, 30, '.', 10)
     for r in range(rows):
         cy = y0 + r * (cell_h + 4)
         _widget(comp, 'seqlbl_%d' % r, 10, cy, 50, cell_h, '', 11,
@@ -912,7 +1095,7 @@ def build_sequencer_gui(comp):
             _widget(comp, 'seq_%d_%d' % (r, c), x0 + c * (cell_w + gap), cy,
                     cell_w, cell_h, '', 8)
     # created last so it draws on top; width 0 = hidden until PLAY
-    _widget(comp, 'playhead', x0, y0, 0, rows * (cell_h + 4) - 4, '', 8,
+    _widget(comp, 'playhead', x0, 10, 0, LANES_H + rows * (cell_h + 4) - 4, '', 8,
             rgb=(1.0, 1.0, 1.0))
 
 
@@ -966,7 +1149,7 @@ def build_gui(comp):
 
     # one Panel Execute DAT handles clicks on every widget
     panels = [c for c in comp.children if c.name.split('_')[0] in
-              ('key', 'btn', 'sl', 'seq')]
+              ('key', 'btn', 'sl', 'seq', 'lane')]
     gexec = comp.create(panelexecuteDAT, 'gui_exec')
     gexec.text = GUI_EXEC.strip() + '\n'
     gexec.nodeX, gexec.nodeY = 600, 400
