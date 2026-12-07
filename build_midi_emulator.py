@@ -547,6 +547,10 @@ def _update_sequencer(octave):
     if op('sl_tempo'):
         _set(op('sl_tempo'), 'text',
              _bar('Tempo', (tempo - 40) / 200.0, '%d BPM' % round(tempo)))
+    sync = comp.par.Audiooffset
+    if op('sl_sync'):
+        _set(op('sl_sync'), 'text',
+             _bar('Sync', sync.eval() / float(sync.max), '%d ms' % sync.eval()))
 
 def _slider(w):
     u = max(0.0, min(1.0, float(w.panel.u)))
@@ -555,6 +559,9 @@ def _slider(w):
         return
     if w.name == 'sl_tempo':
         comp.par.Tempo = round(40 + u * 200)
+        return
+    if w.name == 'sl_sync':
+        comp.par.Audiooffset = round(u * comp.par.Audiooffset.max)
         return
     if w.name == 'sl_mod':
         comp.store('mod', u)
@@ -694,7 +701,6 @@ def build_parameters(comp):
     _add_int(page, 'Velocity', 'Velocity (keys 1-9)', 100, 1, 127)
     _add_toggle(page, 'Sustain', 'Sustain (Q)', False)
     _add_toggle(page, 'Sound', 'Preview sound', True)
-    _add_int(page, 'Audiolatency', 'Sound buffer (ms)', 50, 10, 500)
     _add_int(page, 'Audiooffset', 'Sound sync offset (ms)', 60, 0, 500)
     _add_int(page, 'Midichannel', 'MIDI Channel', 1, 1, 16)
     p = _first(page.appendFloat('Mousesens', label='Mouse Sensitivity'))
@@ -783,11 +789,6 @@ def build_network(comp):
     speakers = comp.create(audiodeviceoutCHOP, 'synth_out')
     speakers.nodeX, speakers.nodeY = 600, -600
     speakers.inputConnectors[0].connect(mix)
-    buf = getattr(speakers.par, 'bufferlength', None)   # seconds
-    if buf is not None:
-        buf.expr = "parent().par.Audiolatency.eval() / 1000.0"
-    else:
-        print('  (note) synth_out has no "bufferlength" - Sound buffer setting inactive')
 
     pexec = comp.create(parameterexecuteDAT, 'par_exec')
     pexec.text = PAR_EXEC.strip() + '\n'
@@ -873,10 +874,11 @@ def build_sequencer_gui(comp):
     _widget(comp, 'btn_seqfollow', 628, y, 120, 34, 'Follow: ON', 13)
     y = 366
     _widget(comp, 'btn_seqplay', 10, y, 100, 36, 'PLAY', 16)
-    _widget(comp, 'sl_tempo', 118, y, 300, 36, 'Tempo', 13)
-    _widget(comp, 'btn_seqclear', 426, y, 90, 36, 'Clear', 14)
-    _widget(comp, 'lbl_seqhelp', 524, y, 326, 36,
-            'STEP SEQUENCER - click or drag across squares', 12,
+    _widget(comp, 'sl_tempo', 118, y, 250, 36, 'Tempo', 13)
+    _widget(comp, 'sl_sync', 376, y, 250, 36, 'Sync', 13)
+    _widget(comp, 'btn_seqclear', 634, y, 80, 36, 'Clear', 14)
+    _widget(comp, 'lbl_seqhelp', 722, y, 128, 36,
+            'click or drag squares', 12,
             rgb=(0.08, 0.08, 0.1))
     cell_w, cell_h, gap, x0, y0 = 45, 22, 4, 66, 10
     for r in range(rows):

@@ -80,7 +80,7 @@ No need to run the script again.
        [W ]  [E ]        [T ]  [Y ]  [U ]        [O ]  [P ]
    [ A ][ S ][ D ][ F ][ G ][ H ][ J ][ K ][ L ][ ; ]
    ...a reminder of every keyboard shortcut...
- [ PLAY ] [ Tempo [####----] 120 BPM ] [ Clear ]   STEP SEQUENCER
+ [ PLAY ] [ Tempo [####---] 120 BPM ] [ Sync [#---] 60 ms ] [ Clear ]
  [Notes -oct][Notes +oct]  [-] Length 32 [+]  [<] Bar 1 / 2 [>]  [Follow: ON]
   B4  [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ] [ ][ ][ ][ ]
   ...                      (12 rows = one octave)
@@ -164,6 +164,8 @@ melody and keep both hands free for the rest of your project.
 - **PLAY / STOP** starts and stops the loop. A white line sweeps across the grid to
   show where playback is, and the squares being played flash yellow.
 - Drag the **Tempo** slider to set the speed (40 – 240 BPM).
+- Drag the **Sync** slider if the sound seems behind the white line (see
+  [Troubleshooting](#9-troubleshooting)).
 - **Clear** empties the grid.
 
 A two-bar starter pattern is already filled in, with a bass line one octave down
@@ -345,8 +347,7 @@ also on the controller itself.
 | | **MIDI Channel** | MIDI channel 1–16 (changes the `ch1` in channel names) |
 | | **Mouse Sensitivity** | How far the mouse moves for a full bend / mod (C / V keys) |
 | | **Preview sound** | Same as the Sound button |
-| | **Sound buffer (ms)** | How much audio is queued for the speakers. Lower = less delay; too low crackles |
-| | **Sound sync offset (ms)** | Draws the sequencer's line and flashes this much later, to line up with the sound |
+| | **Sound sync offset (ms)** | Same as the **Sync** slider: draws the sequencer's line and flashes this much later, to line up with the sound |
 | | **Panic** | Stop all notes |
 | Output | **Send to MIDI Out port** | Same as the MIDI Out button |
 | | **Lowest / Highest note channel** | Only output these notes (e.g. 48 to 84) for a tidier output |
@@ -370,10 +371,8 @@ also on the controller itself.
   plays through your default audio output.
 - **The sound is a little behind the sequencer's line** - computers queue audio
   before it reaches the speakers, so the preview sound always arrives slightly late.
-  To line them up, on the Controller settings page:
-  1. Lower **Sound buffer** (try 30) until you hear crackles, then raise it a little.
-  2. Press **PLAY** and adjust **Sound sync offset** until each beep lands exactly as
-     the line crosses its square.
+  To line them up, press **PLAY** and drag the **Sync** slider (next to Tempo) until
+  each beep lands exactly as the line crosses its square.
 
   This only moves the on-screen line and flashes. The notes sent to your project
   and over MIDI stay on time. Running your project at 60 FPS instead of 30 also
